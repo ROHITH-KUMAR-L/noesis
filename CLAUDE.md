@@ -46,7 +46,8 @@ respecting a given cost or context budget.
 
 - **Core (must finish):** objectives 1, 2 and 4 on **one** benchmark (ALFWorld unless the team
   decides otherwise).
-- **Stretch:** objective 3 (budget control, Phase 7) and the second benchmark (WebShop).
+- **Stretch:** objective 3 (budget control, Phase 7) and the second benchmark (WebShop), deferred
+  until N1–N4 and the ALFWorld core are done.
 - Don't start stretch work while a core phase's exit gate is still failing.
 
 ### Novelty (claim exactly this, no stronger)

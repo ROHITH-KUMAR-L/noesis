@@ -111,3 +111,81 @@ def format_table(rows: Sequence[Mapping[str, Any]]) -> str:
             f"{r['tokens_mean']:>9.0f}{100 * r['cached_fraction']:>7.1f}%{r['edits_mean']:>7.2f}"
         )
     return "\n".join(lines)
+
+
+# --- ranking agreement (N4: cache-model robustness) --------------------------
+
+
+def _signs(values: np.ndarray, atol: float) -> np.ndarray:
+    """Pairwise sign matrix of ``values[i] - values[j]``; differences within ``atol`` are ties."""
+    diff = values[:, None] - values[None, :]
+    return np.where(np.abs(diff) <= atol, 0, np.sign(diff)).astype(int)
+
+
+def kendall_tau_b(x: Sequence[float], y: Sequence[float], *, atol: float = 0.0) -> dict[str, Any]:
+    """Kendall tau-b between two score vectors, with the pair counts behind it.
+
+    Direct numpy implementation (no scipy). Ties in either vector are handled by
+    the tau-b denominator ``sqrt((n0 - tied_x) * (n0 - tied_y))``; the result is
+    NaN when either vector is constant (denominator 0) or ``len < 2``. Entries are
+    paired by position; ``atol`` is the largest difference still counted as a tie.
+    """
+    xa, ya = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if xa.shape != ya.shape or xa.ndim != 1:
+        raise ValueError("x and y must be 1-D sequences of equal length")
+    n = xa.size
+    iu = np.triu_indices(n, k=1)
+    sx, sy = _signs(xa, atol)[iu], _signs(ya, atol)[iu]
+    prod = sx * sy
+    concordant, discordant = int((prod > 0).sum()), int((prod < 0).sum())
+    n0 = n * (n - 1) // 2
+    tied_x, tied_y = int((sx == 0).sum()), int((sy == 0).sum())
+    denom = math.sqrt((n0 - tied_x) * (n0 - tied_y))
+    tau = (concordant - discordant) / denom if denom > 0 else math.nan
+    return {
+        "tau_b": tau,
+        "n": n,
+        "pairs": n0,
+        "concordant": concordant,
+        "discordant": discordant,
+        "tied_x": tied_x,
+        "tied_y": tied_y,
+    }
+
+
+def ranking_agreement(
+    scores_a: Mapping[str, float], scores_b: Mapping[str, float], *, atol: float = 0.0
+) -> dict[str, Any]:
+    """Compare two method rankings (lower score = better, e.g. cost) over shared methods.
+
+    Returns tau-b plus ``flips``: the method pairs strictly ordered one way under
+    ``a`` and the opposite way under ``b``, as ``[better_under_a, better_under_b]``.
+    """
+    names = sorted(set(scores_a) & set(scores_b))
+    a = np.array([float(scores_a[m]) for m in names], dtype=float)
+    b = np.array([float(scores_b[m]) for m in names], dtype=float)
+    result = kendall_tau_b(a.tolist(), b.tolist(), atol=atol)
+    sa, sb = _signs(a, atol), _signs(b, atol)
+    flips = [
+        [names[i], names[j]] if sa[i, j] < 0 else [names[j], names[i]]
+        for i in range(len(names))
+        for j in range(i + 1, len(names))
+        if sa[i, j] * sb[i, j] < 0
+    ]
+    result["methods"] = names
+    result["flips"] = flips
+    return result
+
+
+def pareto_front(points: Mapping[str, tuple[float, float]]) -> list[str]:
+    """Names not dominated in (success: higher better, cost: lower better)."""
+    front = []
+    for name, (s, c) in points.items():
+        dominated = any(
+            s2 >= s and c2 <= c and (s2 > s or c2 < c)
+            for other, (s2, c2) in points.items()
+            if other != name
+        )
+        if not dominated:
+            front.append(name)
+    return sorted(front)

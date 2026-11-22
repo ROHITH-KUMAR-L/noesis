@@ -13,4 +13,7 @@ methods:
   obs_masking: [0, 1, 2, 3]
   threshold_compaction: [2500, 3000, 3500, 4000]
   cadoc_rule: [1, 2, 3]
+  # break_even knob = [T, margin, horizon_frac]; full 4 x 3 x 2 grid is the BASELINES default
+  break_even: [[2500, 1.0, 0.5], [3000, 1.0, 0.5], [3500, 1.0, 0.5], [4000, 1.0, 0.5],
+               [3000, 0.0, 0.25], [3000, 1.0, 0.25], [3000, 2.0, 0.25]]
   random: [0.1, 0.3]

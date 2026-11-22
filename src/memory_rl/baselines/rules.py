@@ -11,12 +11,14 @@ masks it is given. None of them sees anything a real agent could not.
 | threshold_compaction | once the prompt exceeds T: compress, then prune the oldest  | T    |
 |                      | tool outputs down to T/2                                    |      |
 | cadoc_rule           | CADOC online commit rule (Eq. 14), see ``CadocRule``        | M    |
+| break_even           | threshold plan, committed only if saving >= (1+m) x rebuild | m    |
 | random               | random gate and actions under the masks                     | p    |
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -80,6 +82,32 @@ class ObservationMasking:
         return Decision(edit=bool(actions), actions=actions)
 
 
+def threshold_plan(state: ControllerState, t: int) -> tuple[dict[str, OperationKind], int]:
+    """Threshold-compaction candidate edit and its estimated token reduction.
+
+    Empty plan while the prompt is at most ``t``. Otherwise compress every compressible item,
+    then prune the oldest tool outputs until the estimate reaches ``t // 2``. Only actions that
+    are valid for the item (masks) are chosen. Shared by ``ThresholdCompaction`` and ``BreakEven``.
+    """
+    if state.prompt_tokens <= t:
+        return {}, 0
+    actions: dict[str, OperationKind] = {}
+    estimate = state.prompt_tokens
+    for item in state.candidates:
+        if OperationKind.COMPRESS in item.valid_actions and item.compression_gain > 0:
+            actions[item.memory_id] = OperationKind.COMPRESS
+            estimate -= item.compression_gain
+    target = t // 2
+    for item in state.candidates:  # oldest first
+        if estimate <= target:
+            break
+        if item.memory_type is MemoryType.TOOL_RESULT and OperationKind.PRUNE in item.valid_actions:
+            gain = item.compression_gain if item.memory_id in actions else 0
+            actions[item.memory_id] = OperationKind.PRUNE
+            estimate -= (item.span_end - item.span_start) - gain
+    return actions, state.prompt_tokens - estimate
+
+
 @dataclass
 class ThresholdCompaction:
     t: int = 3000
@@ -89,23 +117,76 @@ class ThresholdCompaction:
         return None
 
     def decide(self, state: ControllerState) -> Decision:
-        if state.prompt_tokens <= self.t:
-            return Decision.no_edit()
-        actions: dict[str, OperationKind] = {}
-        estimate = state.prompt_tokens
-        for item in state.candidates:
-            if OperationKind.COMPRESS in item.valid_actions and item.compression_gain > 0:
-                actions[item.memory_id] = OperationKind.COMPRESS
-                estimate -= item.compression_gain
-        target = self.t // 2
-        for item in state.candidates:  # oldest first
-            if estimate <= target:
-                break
-            if item.memory_type is MemoryType.TOOL_RESULT:
-                gain = item.compression_gain if item.memory_id in actions else 0
-                actions[item.memory_id] = OperationKind.PRUNE
-                estimate -= (item.span_end - item.span_start) - gain
+        actions, _ = threshold_plan(state, self.t)
         return Decision(edit=bool(actions), actions=actions)
+
+
+@dataclass
+class BreakEven:
+    """Break-even commit rule: edit only when the saving beats the cache-rebuild cost.
+
+    Re-implementation in spirit of the Self-GC commit rule (arXiv:2607.00692,
+    ``CommitBenefit ~ N_future (C - C') - L_cache_break - L_GC``), not the paper's code.
+    Candidate edit = ``threshold_plan(state, t)``. Prices are in units of the base input
+    price, taken from the multipliers in ``ControllerState`` (the pricing profile).
+    Billing itself still goes through the cache simulator.
+
+    * ``N`` = expected remaining calls, counting this one (see below);
+    * ``R`` = tokens removed by the plan; ``w_s`` = ``cache_read_multiplier`` (removed tokens
+      would be read from cache on every later call), or 1 when ``cache_mode == "none"``;
+    * saving = ``N * R * w_s``;
+    * ``s`` = first prompt token of the earliest edited item; ``F`` = start of the newest
+      turns (cache frontier, as in ``CadocRule``); surviving cached suffix
+      ``S = max(F - s - R, 0)``;
+    * rebuild = ``S * max(w_w - w_r, 0)`` with ``w_w``/``w_r`` the write/read multipliers
+      (0 when ``cache_mode == "none"``);
+    * **commit iff saving > 0 and saving >= (1 + margin) * rebuild**.
+
+    Horizon ``N``: ``max(1, round(horizon_frac * (max_turns - turn)))`` (default). With
+    ``empirical=True`` and at least one finished episode seen by this instance:
+    ``max(1, round(mean_len) - turn)``, ``mean_len`` the running mean of completed-episode
+    lengths (turns). Both use only the turn counter and step budget, which the policy
+    sees. ``run_eval`` builds a fresh policy per episode, so there the empirical option
+    always falls back to ``horizon_frac``. Deterministic given episode order.
+    """
+
+    margin: float = 0.0
+    t: int = 3000
+    horizon_frac: float = 0.5
+    empirical: bool = False
+    name: str = "break_even"
+    _lengths: list[int] = field(default_factory=list)
+    _last_turn: int = -1
+
+    def reset(self, seed: int) -> None:
+        if self._last_turn >= 0:
+            self._lengths.append(self._last_turn + 1)
+        self._last_turn = -1
+
+    def expected_calls(self, state: ControllerState) -> int:
+        if self.empirical and self._lengths:
+            mean_len = sum(self._lengths) / len(self._lengths)
+            return max(1, round(mean_len) - state.turn)
+        return max(1, round(self.horizon_frac * (state.max_turns - state.turn)))
+
+    def decide(self, state: ControllerState) -> Decision:
+        self._last_turn = state.turn
+        actions, removed = threshold_plan(state, self.t)
+        if not actions or removed <= 0:
+            return Decision.no_edit()
+        by_id = {item.memory_id: item for item in state.items}
+        first_start = min(by_id[mid].span_start for mid in actions)
+        new_items = [item for item in state.items if item.turn_index >= state.turn - 1]
+        frontier = min((i.span_start for i in new_items), default=state.prompt_tokens)
+        n_calls = self.expected_calls(state)
+        cached = state.cache_mode != "none"
+        w_r = state.cache_read_multiplier
+        saving = n_calls * removed * (w_r if cached else 1.0)
+        survivors = max(frontier - first_start - removed, 0)
+        rebuild = survivors * max(state.cache_write_multiplier - w_r, 0.0) if cached else 0.0
+        if saving > 0 and saving >= (1.0 + self.margin) * rebuild:
+            return Decision(edit=True, actions=actions)
+        return Decision.no_edit()
 
 
 @dataclass
@@ -193,17 +274,26 @@ class RandomPolicy:
 
 
 #: method -> (constructor taking the knob, default knob grid)
-BASELINES: dict[str, tuple[type, tuple[float, ...]]] = {
+BASELINES: dict[str, tuple[type, tuple[Any, ...]]] = {
     "full_history": (AlwaysKeepPolicy, ()),
     "sliding_window": (SlidingWindow, (1, 2, 3, 4)),
     "obs_masking": (ObservationMasking, (0, 1, 2, 3)),
     "threshold_compaction": (ThresholdCompaction, (2500, 3000, 3500, 4000)),
     "cadoc_rule": (CadocRule, (1, 2, 3)),
+    "break_even": (  # knob = (T, margin, horizon_frac)
+        BreakEven,
+        tuple(
+            (t, m, f)
+            for t in (2500, 3000, 3500, 4000)
+            for m in (0.0, 1.0, 2.0)
+            for f in (0.5, 0.25)
+        ),
+    ),
     "random": (RandomPolicy, (0.1, 0.3)),
 }
 
 
-def build_baseline(method: str, knob: float | None = None) -> object:
+def build_baseline(method: str, knob: Any = None) -> object:
     try:
         cls, grid = BASELINES[method]
     except KeyError as exc:
@@ -217,4 +307,9 @@ def build_baseline(method: str, knob: float | None = None) -> object:
         return cls(k=int(value))
     if method == "threshold_compaction":
         return cls(t=int(value))
+    if method == "break_even":
+        if isinstance(value, (list, tuple)):  # (t, margin, horizon_frac)
+            t, margin, frac = value
+            return cls(t=int(t), margin=float(margin), horizon_frac=float(frac))
+        return cls(margin=float(value))
     return cls(m=int(value))

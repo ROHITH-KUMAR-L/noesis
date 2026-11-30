@@ -1,27 +1,16 @@
 #!/usr/bin/env bash
-# Serve the frozen LLM with one vLLM replica per GPU.
+# Serve the frozen 4-bit Qwen model through one local vLLM process on GPU 0.
 #
-#   scripts/serve.sh start     # start replicas that are not already up
-#   scripts/serve.sh stop
-#   scripts/serve.sh restart
-#   scripts/serve.sh status
-#   scripts/serve.sh wait      # block until every replica answers /health
+#   scripts/serve.sh {start|stop|restart|status|wait [timeout_s]}
 #
-# One replica per GPU (no tensor parallelism): 7B fits in 24 GB, and N replicas
-# give N x the concurrent sequences, which is what 24-48 episode rollouts need.
-# The client spreads requests across replicas via NOESIS_LLM_BASE_URLS.
-#
-# Config comes from .env (gitignored) and MAY be overridden by the environment:
-#   NOESIS_MODEL, NOESIS_SERVED_MODEL, NOESIS_VLLM_PORT (first port),
-#   NOESIS_VLLM_MAX_LEN, NOESIS_VLLM_GPU_UTIL, NOESIS_VLLM_MAX_SEQS,
-#   NOESIS_LLM_API_KEY.
+# A single vLLM engine continuously batches all controller requests. Running
+# multiple engines on one 24 GB GPU duplicates model weights and KV caches.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p logs
 
-# Load .env without exporting comments/blanks; never echo secret values.
 if [ -f .env ]; then
   set -a
   # shellcheck disable=SC1091
@@ -29,95 +18,81 @@ if [ -f .env ]; then
   set +a
 fi
 
-MODEL="${NOESIS_MODEL:-Qwen/Qwen2.5-7B-Instruct}"
+MODEL="${NOESIS_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}"
 SERVED="${NOESIS_SERVED_MODEL:-$MODEL}"
-BASE_PORT="${NOESIS_VLLM_PORT:-8001}"
-MAX_LEN="${NOESIS_VLLM_MAX_LEN:-12288}"
-GPU_UTIL="${NOESIS_VLLM_GPU_UTIL:-0.90}"
-MAX_SEQS="${NOESIS_VLLM_MAX_SEQS:-32}"
+PORT="${NOESIS_VLLM_PORT:-8001}"
+MAX_LEN="${NOESIS_VLLM_MAX_LEN:-8192}"
+GPU_UTIL="${NOESIS_VLLM_GPU_UTIL:-0.78}"
+MAX_SEQS="${NOESIS_VLLM_MAX_SEQS:-12}"
 API_KEY="${NOESIS_LLM_API_KEY:-local-noesis}"
-
-gpu_ids() {
-  if ! command -v nvidia-smi >/dev/null 2>&1; then
-    echo 0
-    return
-  fi
-  nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | tr -d ' ' || echo 0
-}
-
-port_for_index() { echo $((BASE_PORT + $1)); }
+PIDFILE="logs/vllm-${PORT}.pid"
+LOGFILE="logs/vllm-${PORT}.log"
 
 healthy() {
-  curl -fsS --max-time 3 "http://127.0.0.1:$1/health" >/dev/null 2>&1
+  curl -fsS --max-time 3 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1
+}
+
+require_gpu() {
+  command -v nvidia-smi >/dev/null 2>&1 || {
+    echo "error: nvidia-smi is required for vLLM serving" >&2; exit 1;
+  }
+  nvidia-smi -i 0 --query-gpu=name --format=csv,noheader >/dev/null 2>&1 || {
+    echo "error: CUDA GPU 0 is unavailable" >&2; exit 1;
+  }
 }
 
 start() {
-  if ! command -v vllm >/dev/null 2>&1; then
-    echo "vllm not found; run scripts/setup.sh (or pip install -e '.[serve]')" >&2
-    exit 1
+  command -v vllm >/dev/null 2>&1 || {
+    echo "error: vllm not found; run scripts/setup.sh" >&2; exit 1;
+  }
+  require_gpu
+  if healthy; then
+    echo "vLLM on GPU 0 port $PORT is already healthy"
+    return
   fi
-  local i=0
-  for gpu in $(gpu_ids); do
-    local port; port="$(port_for_index "$i")"
-    if healthy "$port"; then
-      echo "replica on GPU $gpu :$port already healthy"
-      i=$((i + 1)); continue
-    fi
-    echo "starting vLLM replica model=$SERVED gpu=$gpu port=$port"
-    CUDA_VISIBLE_DEVICES="$gpu" nohup vllm serve "$MODEL" \
-      --host 127.0.0.1 --port "$port" \
-      --served-model-name "$SERVED" \
-      --max-model-len "$MAX_LEN" \
-      --gpu-memory-utilization "$GPU_UTIL" \
-      --max-num-seqs "$MAX_SEQS" \
-      --api-key "$API_KEY" \
-      --disable-log-requests \
-      > "logs/vllm-$port.log" 2>&1 &
-    echo $! > "logs/vllm-$port.pid"
-    i=$((i + 1))
-  done
-  echo "logs: $ROOT/logs/vllm-*.log"
+  echo "starting one vLLM service model=$SERVED gpu=0 port=$PORT"
+  CUDA_VISIBLE_DEVICES=0 nohup vllm serve "$MODEL" \
+    --host 127.0.0.1 --port "$PORT" \
+    --served-model-name "$SERVED" \
+    --max-model-len "$MAX_LEN" \
+    --gpu-memory-utilization "$GPU_UTIL" \
+    --max-num-seqs "$MAX_SEQS" \
+    --api-key "$API_KEY" \
+    --disable-log-requests \
+    >"$LOGFILE" 2>&1 &
+  echo $! >"$PIDFILE"
+  echo "log: $ROOT/$LOGFILE"
 }
 
 stop() {
-  for pidfile in logs/vllm-*.pid; do
-    [ -e "$pidfile" ] || continue
-    local pid; pid="$(cat "$pidfile")"
-    if kill -0 "$pid" 2>/dev/null; then
-      echo "stopping pid $pid ($pidfile)"
-      kill "$pid" 2>/dev/null || true
-      for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-      kill -9 "$pid" 2>/dev/null || true
-    fi
-    rm -f "$pidfile"
-  done
+  [ -e "$PIDFILE" ] || return
+  local pid
+  pid="$(cat "$PIDFILE")"
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "stopping vLLM pid $pid"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    kill -9 "$pid" 2>/dev/null || true
+  fi
+  rm -f "$PIDFILE"
 }
 
 status() {
-  local i=0
-  for _ in $(gpu_ids); do
-    local port; port="$(port_for_index "$i")"
-    if healthy "$port"; then echo "port $port: healthy"; else echo "port $port: down"; fi
-    i=$((i + 1))
-  done
+  if healthy; then echo "port $PORT: healthy"; else echo "port $PORT: down"; fi
 }
 
 wait_ready() {
   local timeout="${1:-900}" waited=0
-  local -a ports=()
-  local i=0
-  for _ in $(gpu_ids); do ports+=("$(port_for_index "$i")"); i=$((i + 1)); done
-  echo "waiting for ${#ports[@]} replica(s): ${ports[*]}"
-  while :; do
-    local up=0
-    for port in "${ports[@]}"; do healthy "$port" && up=$((up + 1)); done
-    if [ "$up" -eq "${#ports[@]}" ]; then echo "all replicas healthy"; return 0; fi
+  echo "waiting for vLLM on port $PORT"
+  while ! healthy; do
     if [ "$waited" -ge "$timeout" ]; then
-      echo "timeout after ${timeout}s ($up/${#ports[@]} healthy); see logs/vllm-*.log" >&2
+      echo "error: timeout after ${timeout}s; see $LOGFILE" >&2
       return 1
     fi
-    sleep 5; waited=$((waited + 5))
+    sleep 5
+    waited=$((waited + 5))
   done
+  echo "vLLM is healthy"
 }
 
 case "${1:-start}" in

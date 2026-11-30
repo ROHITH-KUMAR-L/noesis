@@ -11,8 +11,8 @@ updates: 120
 validate_every: 10
 valid_tasks: 30         # valid_seen sample for checkpoint selection
 calibration_tasks: 16   # full-history TRAIN tasks used to normalise the cost term (Z)
-tokenizer: hf:Qwen/Qwen2.5-7B-Instruct   # must match the served model
-workers: 24             # concurrent episodes; 2 vLLM replicas x ~12 streams
+tokenizer: hf:Qwen/Qwen2.5-7B-Instruct-AWQ   # must match the served model
+workers: 12             # one vLLM server; it continuously batches these streams
 out: checkpoints
 keep_bias: 1.0
 no_edit_bias: 1.0

@@ -90,7 +90,15 @@ PY
 HF_REPO_PREFIX="${HF_REPO_PREFIX:-$HF_USER/noesis-ppo-alfworld}"
 
 RUN_DIR="${RUN_DIR:-results/run_$(date +%Y%m%d_%H%M%S)}"
-mkdir -p "$RUN_DIR/logs"
+mkdir -p "$RUN_DIR/logs" "$RUN_DIR/stages"
+
+if ! "$PY" - <<'PY'
+import torch
+raise SystemExit(0 if torch.cuda.is_available() else 1)
+PY
+then
+  die "CUDA is required for real PPO training; refusing to silently use CPU"
+fi
 
 log "run configuration"
 {
@@ -308,19 +316,29 @@ PY
 }
 
 # --- run ---------------------------------------------------------------------
+run_stage() {
+  local name="$1" function="$2" marker="$RUN_DIR/stages/${name}.complete"
+  if [ -f "$marker" ]; then
+    echo "stage $name already complete; resuming after it"
+    return
+  fi
+  "$function"
+  date -u +%FT%TZ >"$marker"
+}
+
 case "$STAGE" in
   all)
-    run_gate
-    run_pilot
-    run_sweep
-    run_main
-    run_final
+    run_stage gate run_gate
+    run_stage pilot run_pilot
+    run_stage sweep run_sweep
+    run_stage main run_main
+    run_stage final run_final
     ;;
-  gate) run_gate ;;
-  pilot) run_pilot ;;
-  sweep) run_sweep ;;
-  main) run_main ;;
-  final) run_final ;;
+  gate) run_stage gate run_gate ;;
+  pilot) run_stage pilot run_pilot ;;
+  sweep) run_stage sweep run_sweep ;;
+  main) run_stage main run_main ;;
+  final) run_stage final run_final ;;
   *) die "unknown --stage $STAGE (gate|pilot|sweep|main|final|all)" ;;
 esac
 

@@ -11,6 +11,9 @@ blocks. Those are exactly the two properties the adapter has to handle.
 
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from typing import Any
 
 import pytest
@@ -62,6 +65,19 @@ class _StubBackend:
         return [len(text), len(text) + 1]
 
 
+class _SlowStubBackend(_StubBackend):
+    def __init__(self, barrier: Barrier) -> None:
+        super().__init__("qwen")
+        self.barrier = barrier
+
+    def apply_chat_template(
+        self, messages: list[dict[str, str]], tokenize: bool, add_generation_prompt: bool
+    ) -> str:
+        self.barrier.wait(timeout=2)
+        time.sleep(0.01)
+        return super().apply_chat_template(messages, tokenize, add_generation_prompt)
+
+
 def test_name_records_the_resolved_revision() -> None:
     tok = _stub()
     assert tok.name == "hf:stub/model@deadbeef"
@@ -109,3 +125,13 @@ def test_chatml_fallback_is_explicit() -> None:
     tok._allow_chatml_fallback = True
     tok.verify_prefix_stability()
     assert "<|im_start|>system" in tok.render_message("system", "be careful")
+
+
+def test_prefix_verification_is_safe_for_parallel_episode_workers() -> None:
+    tok = _stub()
+    # The first verification calls the template four times; delay each call so
+    # another worker observes its state while the check is in progress.
+    tok._tok = _SlowStubBackend(Barrier(1))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _n: tok.verify_prefix_stability(), range(2)))
+    assert results == [None, None]

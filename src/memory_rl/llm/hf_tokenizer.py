@@ -179,12 +179,12 @@ class HFTokenizer:
             if not self._template_ok:
                 raise TokenizerError(self._template_error)
             return
-        self._template_checked = True
         if not self.has_chat_template:
             self._template_ok = self._allow_chatml_fallback
             self._template_error = f"{self.model!r} has no chat template"
             if not self._template_ok:
                 raise TokenizerError(self._template_error)
+            self._template_checked = True
             return
 
         sample: Sequence[dict[str, str]] = (
@@ -210,6 +210,7 @@ class HFTokenizer:
                 "cache accounting would be wrong, so training refuses to start."
             )
             raise TokenizerError(self._template_error)
+        self._template_checked = True
 
     def apply_chat_template(self, messages: Sequence[dict[str, str]]) -> str:
         """Full-conversation render, for diagnostics and tests."""

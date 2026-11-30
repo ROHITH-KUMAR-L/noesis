@@ -70,6 +70,9 @@ _WELCOME_RE = re.compile(r"^-=\s*Welcome to TextWorld, ALFRED!\s*=-\s*\n?", re.M
 #: reuses it so 48 threads do not each walk the whole dataset.
 _INDEX_CACHE: dict[tuple[str, str, str], tuple[str, ...]] = {}
 _INDEX_LOCK = threading.Lock()
+# TextWorld/TatSu stores parser state globally, so its environment operations
+# are unsafe across episode threads even when each has an independent game.
+_TEXTWORLD_LOCK = threading.RLock()
 
 
 class AlfWorldError(RuntimeError):
@@ -234,9 +237,10 @@ class AlfWorldEnv:
         except KeyError as exc:
             raise KeyError(f"unknown ALFWorld task_id {task_id!r}") from exc
 
-        inner = self._worker(split)
-        inner.load(path)
-        text, _infos = inner.reset()
+        with _TEXTWORLD_LOCK:
+            inner = self._worker(split)
+            inner.load(path)
+            text, _infos = inner.reset()
         observation, instruction = parse_observation(str(text))
         self._active = inner
         self._steps = 0
@@ -253,7 +257,8 @@ class AlfWorldEnv:
         info: dict[str, Any] = {"valid_action": action is not None}
         if action is None:
             action = ""
-        text, _score, done, infos = self._active.step(action)
+        with _TEXTWORLD_LOCK:
+            text, _score, done, infos = self._active.step(action)
         won = bool(infos.get("won", False))
         reward = 1.0 if won else 0.0
         info["won"] = won

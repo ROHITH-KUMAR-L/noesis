@@ -18,6 +18,15 @@ services:
     restart: "no"
     networks:
       - noesis
+    # Local endpoints live in .env (gitignored). It is injected at run time so
+    # secrets never enter the image; `required: false` keeps the smoke check
+    # working before setup has generated one.
+    env_file:
+      - path: .env
+        required: false
+    # From inside the container, a vLLM server on the host is host.docker.internal.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       # Bind mounts: work happens against the checkout, not inside the container.
       - ./configs:/app/configs:ro

@@ -1,0 +1,16 @@
+# ALFWorld text-only environment (plan.md §7 Phase 3).
+# Paths inside the upstream config use $ALFWORLD_DATA, which the adapter sets
+# from `data_dir` (default: $ALFWORLD_DATA or ~/.cache/alfworld).
+env:
+  data_dir: null
+  max_steps: 50
+  task_types: [1, 2, 3, 4, 5, 6]
+loop:
+  # ReAct ALFWorld trajectories are ~25-40 turns. 6K leaves room for the goal,
+  # few-shot block and history while still creating compaction pressure; the
+  # served Qwen model supports 12K, so this is a deliberate budget, not a limit.
+  context_limit_tokens: 6000
+  max_output_tokens: 256
+  env_step_seconds: 0.2
+  prefix_breakpoint: true
+  protect_latest: 1

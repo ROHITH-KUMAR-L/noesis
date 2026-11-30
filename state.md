@@ -1,16 +1,16 @@
 # Project state
 
-Snapshot of where the work stands, so it can be picked up later. Last updated 2026-11-22.
-`feat/full-pipeline` was merged into `main` as `2c76980` (PR #1); the README and CLAUDE.md status
-lines now match this file.
+Snapshot of where the work stands, so it can be picked up later. Last updated 2026-11-30.
 
-**Bottom line:** Phases 0–6 are implemented, tested and committed for the toy env. Phases 3, 5
-and 6 still need their ALFWorld exit-gate parts (competence gate, baseline runs, PPO subset run),
-which first need a frozen LLM that fits the hardware. Planned novelty add-ons N1–N4 are in
-CLAUDE.md ("Planned contributions"). The demo web UI is built and
-committed, but no one has looked at it in a browser yet. The final evaluation (Phase 8) has not
-run. Every number below comes from the **toy KeyHunt environment with a scripted mock LLM**.
-None of it is an ALFWorld result or a measured provider bill.
+**Bottom line:** Phases 0–6 are implemented and tested for the toy env, and the
+ALFWorld GPU path is now implemented but has **not been run**: adapter
+(`envs/alfworld.py`), HF tokenizer/chat-template accounting, parallel rollouts,
+W&B + HF Hub upload, `configs/ppo_alfworld.yaml`, `configs/evaluation.yaml`,
+`scripts/setup.sh` and `scripts/training.sh`. Every number below still comes
+from the **toy KeyHunt environment with a scripted mock LLM**. There is no
+ALFWorld result, no measured provider bill, and no Phase 8 final evaluation yet.
+Planned novelty add-ons N1–N4 are in CLAUDE.md ("Planned contributions"). The
+demo web UI is built and committed, but no one has looked at it in a browser yet.
 
 ## How to run
 
@@ -18,7 +18,7 @@ None of it is an ALFWorld result or a measured provider bill.
 uv venv .venv --python 3.11 && source .venv/bin/activate
 uv pip install -e ".[dev,web]"
 uv pip install torch --index-url https://download.pytorch.org/whl/cpu   # [rl] extra
-python -m memory_rl.smoke && ruff check . && mypy && python -m pytest   # 140 pass, 1 skip
+python -m memory_rl.smoke && ruff check . && mypy && python -m pytest   # 156 pass, 1 skip
 
 python -m memory_rl.cost.cache_sim --demo                       # cost simulator demo
 python -m memory_rl.envs.agent_loop --episodes 3                # agent episodes (mock LLM)
@@ -32,13 +32,26 @@ python -m memory_rl.web                                         # http://127.0.0
 Dev mode for the UI: run `python -m memory_rl.web` in one shell and `cd web && npm run dev` in
 another (port 5173, which proxies `/api` to 8000).
 
-Real LLM (not tested yet): copy `.env.example` to `.env` and fill in `NOESIS_LLM_BASE_URL`,
+Real LLM: copy `.env.example` to `.env` and fill in `NOESIS_LLM_BASE_URL`,
 `NOESIS_LLM_API_KEY`, `NOESIS_LLM_MODEL` and `NOESIS_LLM_MAX_CALLS`. Then add
 `--llm openai --allow-paid` to `agent_loop`, `run_eval` **or** `controller.train` (the last
 uses the same endpoint for calibration `Z` and every episode). Set
 `NOESIS_LLM_MAX_CALLS` above the total call count or training stops mid-run. The call cap is
-enforced. No paid call has been made. Token accounting still uses tiktoken, not the serving
-model's tokenizer, so per-token costs are an approximation until the HF adapter lands.
+enforced. Token accounting must use `tokenizer: hf:<served-model-id>` to match the served
+model exactly; `scripts/setup.sh` verifies that pairing before anything else runs.
+
+### ALFWorld (implemented, not yet executed)
+
+```bash
+scripts/setup.sh      # venv, torch/vLLM/ALFWorld 0.4.2, data, weights, serve, health check
+scripts/training.sh   # gate -> pilot -> lambda sweep -> main -> final eval
+```
+
+`setup.sh` is idempotent and text-only (no THOR/MaskRCNN). `training.sh` stops on
+the plan gates: 20% full-history competence on `valid_seen` (exit 3), and a
+measurable pilot improvement (exit 4). It logs W&B metrics and uploads **controller
+checkpoints only** to the HF Hub. Measured wall time, throughput and any
+ALFWorld numbers are still unavailable; do not quote estimates as results.
 
 ## Done
 
@@ -50,6 +63,7 @@ model's tokenizer, so per-token costs are an approximation until the HF adapter 
 | `1aedfa0` | Phase 4: controller MDP | `controller/features.py`: schema `keyhunt-ctrl-v1` with 64 slots × 12 item features (including `suffix_share`, the re-billing cost of editing an item) and 11 global features. `controller/env.py`: gate plus masked per-item actions. `controller/reward.py`: −λ·cost/Z + task reward, cache and token variants. Exit gate: 1,000 random episodes run cleanly. The H2 mechanism shows on 20/20 tasks: trimming already-sent history costs more dollars with fewer tokens. |
 | `02e39df` | Phase 5: baselines | `baselines/rules.py`: sliding window, observation masking, threshold compaction, the CADOC rule (arXiv:2609.37012, Eq. 11–14, with deviations in `docs/baselines.md`) and random. LLMLingua-2 is an optional extra. `evaluation/run_eval.py` and `metrics.py` provide the runner, task-bootstrap CIs and paired differences. `configs/env/toy.yaml` sets the benchmark: 3–6 keys and a **5,000-token context budget**. |
 | `c6e44cf` | Phase 6: PPO | `controller/policy.py`: MLP encoder, mean+max pooling, a gate head (EDIT masked when there are no candidates), a masked item head and a value head, initialised biased toward KEEP. `controller/ppo.py` (GAE, clip, non-finite checks) and `controller/train.py` (train split only, greedy validation on `valid`, checkpoint selection there). `configs/ppo.yaml`, `scripts/train_sweep.sh`. CI installs CPU torch. |
+| (this commit) | ALFWorld path (not yet run) | `envs/alfworld.py` drives TextWorld directly (`load`/`reset`/`step`), so tasks can be sampled in any order; splits map to `train`/`valid_seen`/`valid_unseen`. `llm/hf_tokenizer.py` uses the served model's tokenizer + chat template and refuses non-prefix-stable templates. `controller/ppo.py::collect` runs episodes on one thread per env with per-episode generators, and a test proves the merged rollout equals the sequential one. `controller/tracking.py` adds optional W&B logging and controller-only HF Hub upload. New configs and `scripts/setup.sh` / `scripts/serve.sh` / `scripts/training.sh` implement the staged protocol with hard gates. |
 | (this commit) | Web UI | FastAPI backend in `src/memory_rl/web/`: `/api/meta`, `/api/episode` (runs a live episode), `/api/playground` and `/api/results`. React + Vite front end in `web/` with three views: episode replay (two policies side by side, the per-call "cache ledger" strip, and the context the model saw), the cache playground and the results Pareto chart with CIs. The colours passed the dataviz palette validator. |
 
 ### Validation-split observations

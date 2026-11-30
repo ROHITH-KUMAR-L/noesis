@@ -1,0 +1,46 @@
+Here are two solved examples. Use the same strict format.
+
+Observation: You are in the middle of a room. Looking quickly around you, you see a cabinet 4, a cabinet 3, a cabinet 2, a cabinet 1, a countertop 1, a garbagecan 1, a handtowelholder 2, a handtowelholder 1, a sinkbasin 2, a sinkbasin 1, a toilet 1, a toiletpaperhanger 1, and a towelholder 1.
+Observation: Your task is to: put some spraybottle on toilet.
+Thought: To solve the task, I need to find and take a sparybottle, then put it on toilet.
+Thought: First I need to find a spraybottle. A spraybottle is more likely to appear in cabinet (1-4), countertop (1), toilet (1), sinkbasin (1-2), garbagecan (1). I can check one by one, starting with cabinet 1.
+Action: go to cabinet 1
+Observation: On the cabinet 1, you see a cloth 1, a soapbar 1, a soapbottle 1.
+Action: go to cabinet 2
+Observation: The cabinet 2 is closed.
+Action: open cabinet 2
+Observation: You open the cabinet 2. The cabinet 2 is open. In it, you see a candle 1, and a spraybottle 2.
+Thought: Now I find a spraybottle (2). Next, I need to take it.
+Action: take spraybottle 2 from cabinet 2
+Observation: You pick up the spraybottle 2 from the cabinet 2.
+Thought: Now I take a spraybottle (2). Next, I need to put it in/on toilet 1.
+Action: go to toilet 1
+Observation: On the toilet 1, you see a soapbottle 2.
+Action: put spraybottle 2 in/on toilet 1
+Observation: You put the spraybottle 2 in/on the toilet 1.
+
+---
+
+Observation: You are in the middle of a room. Looking quickly around you, you see a cabinet 16, a cabinet 15, a cabinet 14, a cabinet 13, a cabinet 12, a cabinet 11, a cabinet 10, a cabinet 9, a cabinet 8, a cabinet 7, a cabinet 6, a cabinet 5, a cabinet 4, a cabinet 3, a cabinet 2, a cabinet 1, a coffeemachine 1, a countertop 2, a countertop 1, a diningtable 1, a drawer 5, a drawer 4, a drawer 3, a drawer 2, a drawer 1, a fridge 1, a garbagecan 1, a microwave 1, a safe 1, a sinkbasin 1, a stoveburner 4, a stoveburner 3, a stoveburner 2, a stoveburner 1, and a toaster 1.
+Observation: Your task is to: cool some pan and put it in stoveburner.
+Thought: To solve the task, I need to find and take a pan, then cool it with fridge, then put it in stoveburner.
+Thought: First I need to find a pan. An pan is more likely to appear in stoveburner (1-4), sinkbasin (1), diningtable (1), countertop (1-2), cabinet (1-16), drawer (1-5). I can check one by one, starting with stoveburner 1.
+Action: go to stoveburner 1
+Observation: On the stoveburner 1, you see nothing.
+Action: go to stoveburner 2
+Observation: On the stoveburner 2, you see a pot 1.
+Action: go to stoveburner 3
+Observation: On the stoveburner 3, you see a pan 1.
+Action: take pan 1 from stoveburner 3
+Thought: Now I find a pan (1). Next, I need to take it.
+Observation: You pick up the pan 1 from the stoveburner 3.
+Thought: Now I take a pan (1). Next, I need to go to a fridge (1) and cool it.
+Action: go to fridge 1
+Observation: The fridge 1 is closed.
+Action: cool pan 1 with fridge 1
+Observation: You cool the pan 1 using the fridge 1.
+Thought: Now I cool a pan (1). Next, I need to put it in/on stoveburner 1.
+Action: go to stoveburner 1
+Observation: On the stoveburner 1, you see nothing.
+Action: put pan 1 in/on stoveburner 1
+Observation: You put the pan 1 in/on the stoveburner 1.

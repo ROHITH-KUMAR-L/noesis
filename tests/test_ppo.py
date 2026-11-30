@@ -164,6 +164,37 @@ def test_seeded_short_run_is_reproducible_on_cpu() -> None:
     assert _short_run(7) == _short_run(7)
 
 
+def test_parallel_collect_matches_sequential_rollout() -> None:
+    """One env or four, the merged rollout is identical (same plan, same seeds)."""
+    torch.set_num_threads(1)
+    torch.manual_seed(0)
+    net = ControllerNet()
+    ids = list(KeyHuntEnv().task_ids("train"))[:5]
+    reward = RewardConfig("cache", z=0.01)
+    sequential = collect(
+        [ControllerEnv(factory, reward)],
+        net,
+        ids,
+        rng=np.random.default_rng(3),
+        generator=torch.Generator().manual_seed(3),
+        episodes=6,
+    )
+    parallel = collect(
+        [ControllerEnv(factory, reward) for _ in range(4)],
+        net,
+        ids,
+        rng=np.random.default_rng(3),
+        generator=torch.Generator().manual_seed(3),
+        episodes=6,
+    )
+    assert len(sequential) == len(parallel)
+    assert sequential.gate == parallel.gate
+    assert sequential.reward == parallel.reward
+    assert sequential.log_prob == parallel.log_prob
+    assert sequential.episode_success == parallel.episode_success
+    assert sequential.episode_returns == parallel.episode_returns
+
+
 def test_trained_policy_runs_as_memory_policy(tmp_path: Path) -> None:
     path = tmp_path / "p.pt"
     save_checkpoint(path, ControllerNet(), {"variant": "token"})

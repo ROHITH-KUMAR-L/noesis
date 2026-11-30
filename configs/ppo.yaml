@@ -11,7 +11,7 @@ updates: 200
 validate_every: 10
 valid_tasks: 30
 calibration_tasks: 32   # full-history TRAIN tasks used to normalise the cost term (Z)
-tokenizer: o200k_base
+tokenizer: tiktoken:o200k_base
 out: checkpoints
 keep_bias: 1.0
 no_edit_bias: 1.0

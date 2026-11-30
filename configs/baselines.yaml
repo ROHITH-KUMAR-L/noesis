@@ -5,7 +5,7 @@ split: valid
 tasks: 60
 seeds: [0, 1, 2]          # env + mock are deterministic; seeds matter for random/PPO
 profiles: [anthropic-sonnet-5-5, openai-gpt-5-4, openai-gpt-6-1-sol]
-tokenizer: o200k_base
+tokenizer: tiktoken:o200k_base
 out: results/baselines_valid
 methods:
   full_history: null

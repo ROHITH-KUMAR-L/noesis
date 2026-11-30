@@ -17,6 +17,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -36,9 +37,9 @@ from memory_rl.envs.policy_api import MemoryPolicy
 from memory_rl.evaluation.metrics import aggregate, format_table
 from memory_rl.evaluation.records import git_commit, write_jsonl
 from memory_rl.llm.backend import LLMBackend
-from memory_rl.memory import Compressor, EncodingTokenizer, TiktokenTokenizer
+from memory_rl.memory import Compressor, EncodingTokenizer, build_tokenizer
 
-DEFAULT_TOKENIZER = "o200k_base"
+DEFAULT_TOKENIZER = "tiktoken:o200k_base"
 
 
 def run_policy_on_tasks(
@@ -56,23 +57,48 @@ def run_policy_on_tasks(
     loop_config: LoopConfig | None = None,
     variant: str = "-",
     keep_episodes: bool = False,
+    workers: int = 1,
+    env_factory: Callable[[], AgentEnv] | None = None,
 ) -> tuple[list[dict[str, Any]], list[AgentEpisode]]:
-    records, episodes = [], []
-    for seed in seeds:
-        for task_id in task_ids:
+    """Run one method over (seed, task) pairs; one env per thread when possible.
+
+    LLM calls dominate, so independent episodes run concurrently. The plan is
+    fixed up front, so ``records`` order and contents match a sequential run.
+    """
+    plan = [(seed, task_id) for seed in seeds for task_id in task_ids]
+    workers = max(1, int(workers))
+    if workers == 1 or env_factory is None:
+        envs = [env]
+    else:
+        envs = [env] + [env_factory() for _ in range(min(workers, len(plan)) - 1)]
+
+    def run_bucket(worker: int) -> list[tuple[int, dict[str, Any], AgentEpisode]]:
+        out: list[tuple[int, dict[str, Any], AgentEpisode]] = []
+        worker_env = envs[worker]
+        for index in range(worker, len(plan), len(envs)):
+            seed, task_id = plan[index]
             policy = make_policy()
             compressor: Compressor | None = getattr(policy, "compressor", None)
             episode = AgentEpisode(
-                env, task_id, seed=seed, llm=llm, meter=CacheAwareCostMeter(profile),
+                worker_env, task_id, seed=seed, llm=llm, meter=CacheAwareCostMeter(profile),
                 tokenizer=tokenizer, profile=profile, compressor=compressor,
                 config=loop_config, split=split,
             )  # fmt: skip
             episode.run(policy)
-            records.append(
-                episode.record(method=method, variant=variant, knob=str(knob))
-            )
-            if keep_episodes:
-                episodes.append(episode)
+            record = episode.record(method=method, variant=variant, knob=str(knob))
+            out.append((index, record, episode))
+        return out
+
+    if len(envs) == 1 or len(plan) == 1:
+        results = run_bucket(0)
+    else:
+        with ThreadPoolExecutor(max_workers=len(envs)) as executor:
+            buckets = list(executor.map(run_bucket, range(len(envs))))
+        results = [item for bucket in buckets for item in bucket]
+
+    results.sort(key=lambda item: item[0])
+    records = [record for _, record, _ in results]
+    episodes = [episode for _, _, episode in results] if keep_episodes else []
     return records, episodes
 
 
@@ -98,6 +124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--profiles", nargs="+")
     parser.add_argument("--tasks", type=int, help="first N tasks of the split")
     parser.add_argument("--seeds", type=int, nargs="+")
+    parser.add_argument("--workers", type=int, help="concurrent episodes (one env each)")
     parser.add_argument("--out")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--smoke", action="store_true", help="2 tasks, 1 seed, one profile")
@@ -115,15 +142,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     n_tasks = args.tasks or cfg.get("tasks", 60)
     seeds = args.seeds or cfg.get("seeds", [0, 1, 2])
     loop_config = build_loop_config(env_name, **cfg.get("loop", {}))
+    workers = args.workers or int(cfg.get("workers", 1))
     if args.smoke:
         n_tasks, seeds, profiles = 2, [0], profiles[:1]
+        workers = 1
     task_ids = list(env.task_ids(split))[:n_tasks]
 
     if args.method:
         grid = {args.method: [args.knob] if args.knob is not None else None}
     else:
         grid = cfg.get("methods") or {m: None for m in BASELINES}
-    tokenizer = TiktokenTokenizer(cfg.get("tokenizer", DEFAULT_TOKENIZER))
+    tokenizer = build_tokenizer(cfg.get("tokenizer", DEFAULT_TOKENIZER))
 
     out_dir = Path(args.out or cfg.get("out", f"results/eval_{split}"))
     records_path = out_dir / "records.jsonl"
@@ -144,6 +173,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     env=env, task_ids=task_ids, seeds=seeds, split=split, profile=profile,
                     llm=llm, tokenizer=tokenizer, loop_config=loop_config,
                     variant=_variant(method),
+                    workers=workers,
+                    env_factory=lambda: build_env(env_name, **cfg.get("env_overrides", {})),
                 )  # fmt: skip
                 all_records.extend(records)
                 print(f"done {profile_name} {method} knob={knob} ({len(records)} episodes)")
@@ -155,11 +186,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "profiles": profiles,
         "tasks": n_tasks,
         "seeds": seeds,
+        "workers": workers,
         "llm": llm.name,
         "tokenizer": tokenizer.name,
         "git_commit": git_commit(),
         "elapsed_s": round(time.time() - started, 1),
-        "note": "toy env + mock LLM unless llm says otherwise; not an ALFWorld result",
+        "note": (
+            "measured on the configured env/LLM; see env/llm/tokenizer fields"
+        ),
         "rows": rows,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str))

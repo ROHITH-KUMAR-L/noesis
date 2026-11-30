@@ -74,6 +74,35 @@ Narrowed after the 2026-11-22 literature check ([`docs/novelty_check.md`](docs/n
 Never write "the first" without "to our knowledge". Every claim carries the caveat "toy env,
 mock agent" until there is a real-LLM ALFWorld result. Re-check arXiv before the report (Phase 9).
 
+### Planned contributions (decided 2026-11-22; none run yet)
+
+Headline: **a price-adaptive, cache-aware learned memory controller.** Fixed rules must be
+re-tuned per provider (Self-GC's own threshold "is not a universal constant"), and 2611.22238
+finds that pruning flips from saving to costing money as the cache-read price ratio moves. One
+learned policy that adapts *when* and *how much* to edit to the provider's cache pricing is the
+gap no prior work fills.
+
+1. **N1 Price-adaptive policy (headline, core).** `cache_read_multiplier` is already a global
+   feature. Train one PPO policy on randomised pricing (read multiplier ~0.05–1.0, write
+   premium, both cache modes) and test on held-out real profiles. Supported if its edit rate
+   and timing shift with price and it matches or beats per-profile tuned rules (CADOC,
+   threshold, break-even) across the range. Refuted if behaviour doesn't change with price or
+   per-profile policies win clearly. Code: `cost/pricing.py`, `controller/train.py`,
+   `controller/features.py`, `configs/pricing/`.
+2. **N2 Gate analysis vs CADOC (core, supports claim 2 / H3).** No-gate ablation, edit-timing
+   histograms, per-turn agreement with CADOC's Eq. 14 decision. Code: `controller/env.py`,
+   `baselines/rules.py`, `evaluation/records.py`.
+3. **N3 Break-even commit baseline (core).** A Self-GC-style rule (edit only when the saving
+   beats the cache-rebuild cost) next to threshold compaction and CADOC, so the learned gate is
+   compared with the strongest cache-aware rules. Code: `baselines/rules.py`.
+4. **N4 Cache-model robustness (cheap analysis).** Do method rankings hold across TTL, write
+   premium and breakpoint vs automatic mode? Kendall tau over the same records. Code:
+   `cost/cache_sim.py`, `evaluation/run_eval.py`.
+
+Deferred: dollar-budget PPO-Lagrangian (Phase 7) and WebShop, after N1–N4 and ALFWorld.
+Dropped: agent fine-tuning, KV-level editing, token-level compressors, "first
+budget-conditioned" or "first to learn when to compact" claims.
+
 ## Key prior art
 
 | Work | ID | Relevance |

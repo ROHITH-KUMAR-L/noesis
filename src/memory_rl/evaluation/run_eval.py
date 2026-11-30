@@ -24,6 +24,7 @@ from typing import Any
 import yaml
 
 from memory_rl.baselines import BASELINES, build_baseline
+from memory_rl.controller.tracking import render_final_plots, write_run_table
 from memory_rl.cost import CacheAwareCostMeter, PricingProfile, get_profile
 from memory_rl.envs.agent_loop import (
     AgentEpisode,
@@ -180,6 +181,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"done {profile_name} {method} knob={knob} ({len(records)} episodes)")
 
     write_jsonl(records_path, all_records, overwrite=args.overwrite)
+    write_run_table(all_records, out_dir)
     rows = aggregate(all_records)
     summary = {
         "split": split,
@@ -197,6 +199,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "rows": rows,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
+    if split == "test":
+        render_final_plots(out_dir / "summary.json", out_dir / "plots")
     print(format_table(rows))
     print(f"wrote {records_path} and {out_dir / 'summary.json'}")
     return 0

@@ -114,7 +114,7 @@ if [ "$DO_INSTALL" = "1" ]; then
   log "installing project + extras into $VENV (torch, vllm, alfworld, transformers)"
   "$VENV/bin/python" -m pip install --upgrade pip wheel setuptools
   # CPU-only boxes cannot use the CUDA wheel; let pip resolve it normally on GPU boxes.
-  EXTRAS="rl,hf,envs,logging,serve"
+  EXTRAS="rl,hf,envs,artifacts,serve"
   # shellcheck disable=SC2086
   "$VENV/bin/python" -m pip install -e ".[${EXTRAS}]" "huggingface_hub[hf_transfer]"
 fi

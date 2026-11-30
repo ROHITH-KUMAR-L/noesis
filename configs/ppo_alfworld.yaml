@@ -16,11 +16,8 @@ workers: 12             # one vLLM server; it continuously batches these streams
 out: checkpoints
 keep_bias: 1.0
 no_edit_bias: 1.0
-wandb_project: noesis-alfworld
-wandb_entity: ""
-wandb_group: ""
-hf_repo: ""             # e.g. <user>/noesis-ppo-alfworld
-hf_private: true
+hf_repo: rohithkumarl/noesis
+hf_private: false
 ppo:
   episodes_per_update: 24
   epochs: 4

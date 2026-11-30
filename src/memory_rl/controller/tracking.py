@@ -1,122 +1,110 @@
-"""Optional run tracking: Weights & Biases and the Hugging Face Hub.
-
-Both are optional. Without the ``[logging]`` extra, ``Tracker`` is a no-op and
-``push_run`` raises only when explicitly called. Credentials come from the
-environment (``WANDB_API_KEY``, ``HF_TOKEN``) or the interactive login helpers;
-nothing is written to a tracked file.
-"""
+"""Local, reproducible run artifacts and controller-only Hugging Face upload."""
 
 from __future__ import annotations
 
+import csv
 import json
 import os
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 
-class Tracker:
-    """Thin W&B wrapper; ``enabled=False`` makes every method a no-op."""
-
-    def __init__(
-        self,
-        *,
-        enabled: bool,
-        project: str,
-        run_name: str,
-        config: dict[str, Any],
-        entity: str | None = None,
-        tags: list[str] | None = None,
-        group: str | None = None,
-    ) -> None:
-        self.enabled = enabled
-        self._run: Any = None
-        if not enabled:
-            return
-        try:
-            import wandb
-        except ImportError as exc:  # pragma: no cover - depends on the extra
-            raise SystemExit(
-                "W&B logging requested but wandb is not installed: pip install -e '.[logging]'"
-            ) from exc
-        self._wandb = wandb
-        self._run = wandb.init(
-            project=project,
-            entity=entity,
-            name=run_name,
-            config=config,
-            tags=tags or [],
-            group=group,
-            reinit=True,
-        )
-
-    def log(self, row: dict[str, Any], *, step: int | None = None) -> None:
-        if self._run is not None:
-            self._wandb.log(row, step=step)
-
-    def summary(self, values: dict[str, Any]) -> None:
-        if self._run is not None:
-            self._wandb.summary.update(values)
-
-    def finish(self) -> None:
-        if self._run is not None:
-            self._wandb.finish()
-            self._run = None
+def write_run_table(records: Sequence[Mapping[str, Any]], directory: str | Path) -> Path:
+    """Write measured records as a deterministic CSV table."""
+    out = Path(directory)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "metrics.csv"
+    fields = sorted({key for row in records for key in row})
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(records)
+    return path
 
 
-def model_card(meta: dict[str, Any]) -> str:
+def upload_manifest(out_dir: str | Path) -> dict[str, list[str]]:
+    """Return the explicitly allowed, controller-only files in a run directory."""
+    out = Path(out_dir)
+    allowed = (
+        "best.pt",
+        "last.pt",
+        "history.json",
+        "metrics.csv",
+        "summary.json",
+        "records.jsonl",
+        "README.md",
+        "upload_manifest.json",
+    )
+    paths = sorted(path.name for path in out.iterdir() if path.is_file() and path.name in allowed)
+    return {"paths": paths}
+
+
+def model_card(meta: Mapping[str, Any]) -> str:
     return (
         "# Noesis PPO memory controller\n\n"
-        "A small PPO policy that decides, before each frozen-LLM call, whether to\n"
-        "KEEP, COMPRESS or PRUNE items in the agent's memory. **The LLM is frozen;\n"
-        "this repository contains the controller checkpoint only.**\n\n"
-        "## Training metadata\n\n"
-        "```json\n"
-        f"{json.dumps(meta, indent=2, sort_keys=True)}\n"
-        "```\n\n"
-        "Load with `memory_rl.controller.policy.load_checkpoint`.\n"
+        "This repository contains controller checkpoints and measured run artifacts only. "
+        "The frozen LLM is not included.\n\n"
+        "## Training metadata\n\n```json\n"
+        f"{json.dumps(dict(meta), indent=2, sort_keys=True)}\n```\n"
     )
+
+
+def render_final_plots(summary_path: str | Path, output_dir: str | Path) -> list[Path]:
+    """Render measured success-versus-cost points in PNG and SVG."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    summary = json.loads(Path(summary_path).read_text(encoding="utf-8"))
+    rows = summary["rows"]
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    fig, axis = plt.subplots(figsize=(7, 4.5))
+    for row in rows:
+        axis.scatter(row["real_cost_mean"], row["success_mean"], label=str(row["method"]))
+    axis.set(xlabel="Mean real cost (USD)", ylabel="Success rate", title="Noesis ALFWorld results")
+    axis.legend(loc="best")
+    fig.tight_layout()
+    paths = [out / "success_vs_cost.png", out / "success_vs_cost.svg"]
+    for path in paths:
+        fig.savefig(path)
+    plt.close(fig)
+    return paths
 
 
 def push_run(
     out_dir: str | Path,
     *,
     repo_id: str,
-    meta: dict[str, Any],
-    private: bool = True,
+    meta: Mapping[str, Any],
+    private: bool = False,
     token: str | None = None,
 ) -> str:
-    """Upload ``best.pt``, ``last.pt`` and ``history.json`` to a Hub repo."""
+    """Upload explicit controller artifacts; frozen-model files are never scanned."""
     out = Path(out_dir)
-    best, last, history = out / "best.pt", out / "last.pt", out / "history.json"
-    for path in (best, last, history):
-        if not path.exists():
-            raise FileNotFoundError(f"cannot upload {repo_id}: {path} is missing")
-    try:
-        from huggingface_hub import HfApi
-    except ImportError as exc:  # pragma: no cover - depends on the extra
-        raise SystemExit(
-            "HF Hub upload requested but huggingface_hub is not installed: "
-            "pip install -e '.[logging]'"
-        ) from exc
-
-    token = token or os.environ.get("HF_TOKEN")
-    if not token:
-        raise SystemExit("HF_TOKEN is not set; export it or pass --hf-token-file")
-    api = HfApi(token=token)
-    api.create_repo(repo_id=repo_id, private=private, exist_ok=True)
-    for path in (best, last, history):
-        api.upload_file(
-            path_or_fileobj=str(path),
-            path_in_repo=path.name,
-            repo_id=repo_id,
-            commit_message=f"upload {path.name}",
-        )
+    for required in (out / "best.pt", out / "last.pt", out / "history.json"):
+        if not required.exists():
+            raise FileNotFoundError(f"cannot upload {repo_id}: {required} is missing")
     readme = out / "README.md"
     readme.write_text(model_card(meta), encoding="utf-8")
-    api.upload_file(
-        path_or_fileobj=str(readme),
-        path_in_repo="README.md",
-        repo_id=repo_id,
-        commit_message="model card",
-    )
+    manifest = upload_manifest(out)
+    (out / "upload_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    try:
+        from huggingface_hub import HfApi
+    except ImportError as exc:  # pragma: no cover - optional dependency
+        raise SystemExit("HF Hub upload needs the [artifacts] extra") from exc
+    token = token or os.environ.get("HF_TOKEN")
+    if not token:
+        raise SystemExit("HF_TOKEN is not set")
+    api = HfApi(token=token)
+    api.create_repo(repo_id=repo_id, private=private, exist_ok=True)
+    for name in upload_manifest(out)["paths"]:
+        api.upload_file(
+            path_or_fileobj=str(out / name),
+            path_in_repo=name,
+            repo_id=repo_id,
+            commit_message=f"upload {name}",
+        )
     return f"https://huggingface.co/{repo_id}"

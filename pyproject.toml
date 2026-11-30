@@ -31,8 +31,8 @@ envs = [
 ]
 # HF tokenizer + chat template for the served model (cost must match the model).
 hf = ["transformers>=4.46"]
-# W&B tracking and controller-checkpoint upload (both optional at runtime).
-logging = ["wandb>=0.18", "huggingface_hub>=0.26"]
+# Local CSV/Matplotlib artifacts and controller-only Hugging Face Hub upload.
+artifacts = ["huggingface_hub>=0.26", "matplotlib>=3.9"]
 # The local serving path used by scripts/setup.sh (served out of process).
 serve = ["vllm>=0.34,<0.35"]
 

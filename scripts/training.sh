@@ -11,7 +11,7 @@
 #   main   best lambda x {cache,token} x 3 seeds x 120 updates
 #   final  baselines + both controllers on 134 valid_unseen tasks (run once)
 #
-# Secrets: HF_TOKEN and WANDB_API_KEY are read with `read -s` when absent and
+# Secrets: HF_TOKEN is read with `read -s` when absent and
 # only exported. Nothing secret is written to a tracked file.
 #
 # Tunables (env): MAIN_UPDATES, SWEEP_UPDATES, MAIN_SEEDS, WORKERS, GATE_TASKS,
@@ -60,16 +60,6 @@ fi
 [ -n "${HF_TOKEN:-}" ] || die "HF_TOKEN is empty"
 export HF_TOKEN HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
 
-if [ -z "${WANDB_API_KEY:-}" ] && [ "${WANDB:-1}" = "1" ]; then
-  printf 'Weights & Biases API key (hidden; blank to skip W&B): '
-  read -rs WANDB_API_KEY; printf '\n'
-  [ -n "${WANDB_API_KEY:-}" ] && export WANDB_API_KEY
-fi
-if [ "${WANDB:-1}" != "1" ]; then
-  WANDB_ARGS=(--wandb-project "")
-else
-  WANDB_ARGS=()
-fi
 
 if [ "${NOESIS_SKIP_SERVE:-0}" != "1" ]; then
   log "ensuring the frozen LLM is served"
@@ -122,7 +112,7 @@ train_run() { # variant lam seed updates outdir tag upload
     --config "$TRAIN_CONFIG" --llm openai --allow-paid \
     --variant "$variant" --lam "$lam" --seed "$seed" --updates "$updates" \
     --workers "$WORKERS" --out "$outdir" --tag "$tag" \
-    "${upload_args[@]}" "${WANDB_ARGS[@]}" \
+    "${upload_args[@]}" \
     2>&1 | tee "$RUN_DIR/logs/train_${variant}_lam${lam}_s${seed}${tag}.log"
 }
 

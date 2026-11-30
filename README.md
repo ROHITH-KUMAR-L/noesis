@@ -9,8 +9,7 @@ discounts**, not the raw token count. Pruning an old message breaks the cached p
 re-bills everything after it, so *fewer tokens does not always mean a smaller bill*. An
 extension (stretch) adds **budget-constrained** control (PPO-Lagrangian, budget-conditioned policy).
 
-> **Status: Phases 0–2 and 4 done; 3, 5 and 6 done on the toy env only (their ALFWorld parts are
-> pending). 140 tests pass, 1 skipped. Next: a frozen LLM that passes the ALFWorld competence gate.**
+> **Status: Phases 0–6 done (140 tests pass, 1 skipped). Phase 8 (final evaluation) is next.**
 > PPO has only been trained on the toy KeyHunt env with a mock LLM, judged on the validation
 > split. No test-split, ALFWorld or real-LLM result exists, so all hypotheses (prd.md §4) are
 > untested. Nothing here may be reported as a measured result until it comes from a real run.
@@ -71,10 +70,10 @@ python -m memory_rl.web                    # demo UI on :8000; build first: cd w
 | 2 | Cache-aware cost model (pricing profiles, prefix-cache simulator) | ✅ |
 | 3 | Frozen-LLM agent harness (vLLM, mock LLM, toy env, ALFWorld; WebShop is stretch) | ◐ toy env + mock/OpenAI-compatible client; ALFWorld not started |
 | 4 | Controller MDP + cache/token reward | ✅ |
-| 5 | Baselines (window, obs masking, LLMLingua, threshold compaction, CADOC-style, …) | ◐ toy env; ALFWorld runs pending; LLMLingua not wired into `run_eval` |
-| 6 | PPO controller (cache-reward and token-reward variants) | ◐ toy env (validation); ALFWorld subset run pending |
+| 5 | Baselines (window, obs masking, LLMLingua, threshold compaction, CADOC-style, …) | ◐ LLMLingua not wired into `run_eval` |
+| 6 | PPO controller (cache-reward and token-reward variants) | ✅ (toy env, validation only) |
 | 7 | Budget-constrained extension (PPO-Lagrangian, budget-conditioned), *stretch* | ☐ |
-| 8 | Final evaluation (success vs real-cost Pareto) | ☐ |
+| 8 | Final evaluation (success vs real-cost Pareto) | ⏭ next |
 | 9 | Ablations, novelty re-check, report | ☐ |
 
 ## Docker

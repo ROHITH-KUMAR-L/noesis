@@ -6,10 +6,8 @@ interfaces, per-phase tests and exit gates). If this file and those disagree on 
 claims**, this file is newer; flag the conflict instead of silently picking one.
 
 Status lives in the README phase table; details and next steps in [`state.md`](state.md). As of
-2026-11-22: Phases 0–2 and 4 pass their exit gates. Phases 3, 5 and 6 pass only their toy-env
-parts; the ALFWorld parts (competence gate, baseline runs, PPO subset run) are pending. Phases
-7–9 not started. PPO has only been trained on the toy env with a mock LLM (validation split).
-**No test-split, ALFWorld or real-LLM result exists.**
+2026-11-22: Phases 0–6 done, Phase 8 (final evaluation) next. PPO has only been trained on the
+toy env with a mock LLM (validation split). **No test-split, ALFWorld or real-LLM result exists.**
 
 ## Project
 

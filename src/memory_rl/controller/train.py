@@ -77,7 +77,7 @@ class TrainConfig:
     #: so this is the main throughput knob when serving the model locally.
     workers: int = 1
     #: Public controller-artifact repository; empty disables the Hub upload.
-    hf_repo: str = "rohithkumarl/noesis"
+    hf_repo: str = ""
     hf_private: bool = False
 
 

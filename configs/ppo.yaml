@@ -2,6 +2,7 @@
 # pipeline validation; keep_bias was chosen on the VALID split (sweep 1.0/1.5/2.0,
 # seed 0, 100 updates) and is not tuned beyond that.
 env: toy
+llm: mock               # mock | openai (OpenAI-compatible endpoint from .env; needs --allow-paid)
 profile: anthropic-sonnet-5-5
 variant: cache          # cache | token (comparison controller)
 lam: 1.0                # swept: 0.3, 1, 3
@@ -9,7 +10,8 @@ seed: 0
 updates: 200
 validate_every: 10
 valid_tasks: 30
-tokenizer: o200k_base
+calibration_tasks: 32   # full-history TRAIN tasks used to normalise the cost term (Z)
+tokenizer: tiktoken:o200k_base
 out: checkpoints
 keep_bias: 1.0
 no_edit_bias: 1.0

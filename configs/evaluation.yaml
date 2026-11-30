@@ -1,0 +1,19 @@
+# Phase 8 final evaluation on ALFWorld valid_unseen (the plan's "test" split).
+# Run ONCE, after the protocol and checkpoints are frozen on validation.
+# `scripts/training.sh` passes --checkpoint per controller; see plan.md §8.
+env: alfworld
+llm: openai
+split: test
+tasks: 134
+seeds: [0, 1, 2]
+workers: 12
+profiles: [anthropic-sonnet-5-5]
+tokenizer: hf:Qwen/Qwen2.5-7B-Instruct-AWQ
+out: results/eval_test
+confirm_test: true
+methods:
+  full_history: null          # the competence/upper-bound reference
+  sliding_window: [2, 3]
+  obs_masking: [2]
+  threshold_compaction: [3500]
+  cadoc_rule: [2]

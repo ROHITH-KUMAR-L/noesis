@@ -164,9 +164,69 @@ def test_seeded_short_run_is_reproducible_on_cpu() -> None:
     assert _short_run(7) == _short_run(7)
 
 
+def test_parallel_collect_matches_sequential_rollout() -> None:
+    """One env or four, the merged rollout is identical (same plan, same seeds)."""
+    torch.set_num_threads(1)
+    torch.manual_seed(0)
+    net = ControllerNet()
+    ids = list(KeyHuntEnv().task_ids("train"))[:5]
+    reward = RewardConfig("cache", z=0.01)
+    sequential = collect(
+        [ControllerEnv(factory, reward)],
+        net,
+        ids,
+        rng=np.random.default_rng(3),
+        generator=torch.Generator().manual_seed(3),
+        episodes=6,
+    )
+    parallel = collect(
+        [ControllerEnv(factory, reward) for _ in range(4)],
+        net,
+        ids,
+        rng=np.random.default_rng(3),
+        generator=torch.Generator().manual_seed(3),
+        episodes=6,
+    )
+    assert len(sequential) == len(parallel)
+    assert sequential.gate == parallel.gate
+    assert sequential.reward == parallel.reward
+    assert sequential.log_prob == parallel.log_prob
+    assert sequential.episode_success == parallel.episode_success
+    assert sequential.episode_returns == parallel.episode_returns
+
+
 def test_trained_policy_runs_as_memory_policy(tmp_path: Path) -> None:
     path = tmp_path / "p.pt"
     save_checkpoint(path, ControllerNet(), {"variant": "token"})
     episode = factory("keyhunt-valid-0000", 0).run(load_policy(path))
     record = episode.record(method="ppo_token")
     assert record["terminal_reason"] in {"success", "step_limit", "context_overflow", "env_done"}
+
+
+def test_train_openai_requires_explicit_opt_in() -> None:
+    # Wiring the real endpoint must fail loudly until the caller opts in, before
+    # any episode runs (no accidental paid call from a config typo).
+    from memory_rl.controller.train import TrainConfig, train
+
+    cfg = TrainConfig(llm="openai", updates=1, calibration_tasks=1, valid_tasks=1)
+    with pytest.raises(SystemExit, match="allow-paid"):
+        train(cfg, PPOConfig(episodes_per_update=1, epochs=1, minibatch_size=8))
+
+
+def test_train_records_the_frozen_llm_in_metadata(tmp_path: Path) -> None:
+    # A short mock run must record the backend it actually used, so a checkpoint
+    # can never be mistaken for a real-LLM or ALFWorld result.
+    import json
+
+    from memory_rl.controller.train import TrainConfig, train
+
+    torch.set_num_threads(1)
+    cfg = TrainConfig(
+        llm="mock", updates=1, validate_every=1, valid_tasks=1,
+        calibration_tasks=1, out=str(tmp_path),
+    )  # fmt: skip
+    ppo = PPOConfig(episodes_per_update=1, epochs=1, minibatch_size=8)
+    best = train(cfg, ppo, log=lambda *_: None)
+    meta = json.loads((best.parent / "history.json").read_text())
+    assert meta["meta"]["llm"] == "mock:scripted-keyhunt-v1"
+    assert meta["meta"]["env"] == "toy"

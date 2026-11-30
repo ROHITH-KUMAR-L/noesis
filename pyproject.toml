@@ -24,6 +24,17 @@ dev = [
 rl = ["torch>=2.4"]
 web = ["fastapi>=0.115", "uvicorn>=0.32"]
 llmlingua = ["llmlingua>=0.2"]
+# ALFWorld text-only (no THOR/MaskRCNN). Pinned to 0.4.2, matching plan.md.
+envs = [
+    "alfworld==0.4.2",
+    "textworld>=1.8,<1.9",
+]
+# HF tokenizer + chat template for the served model (cost must match the model).
+hf = ["transformers>=4.46"]
+# Local CSV/Matplotlib artifacts and controller-only Hugging Face Hub upload.
+artifacts = ["huggingface_hub>=0.26", "matplotlib>=3.9"]
+# The local serving path used by scripts/setup.sh (served out of process).
+serve = ["vllm>=0.34,<0.35"]
 
 [project.scripts]
 noesis-smoke = "memory_rl.smoke:main"

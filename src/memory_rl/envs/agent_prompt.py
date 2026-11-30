@@ -66,11 +66,25 @@ class AgentPromptSerializer:
         # text; the cache is dropped if ``tokenizer`` is reassigned.
         self._encoded: dict[str, tuple[int, ...]] = {}
         self._encoded_by: EncodingTokenizer = tokenizer
+        # An HF tokenizer renders with the served model's chat template; verify
+        # once that per-message rendering reconstructs the full prompt, or fail
+        # before any cost is reported under the wrong token accounting.
+        verify = getattr(tokenizer, "verify_prefix_stability", None)
+        if verify is not None:
+            verify()
+
+    def _render(self, message: ChatMessage) -> str:
+        render = getattr(self.tokenizer, "render_message", None)
+        if render is not None:
+            if getattr(self.tokenizer, "renders_with_system_prompt", False):
+                return str(render(message.role, message.content, system=self.system_prompt))
+            return str(render(message.role, message.content))
+        return CHAT_TEMPLATE.format(role=message.role, content=message.content)
 
     def _encode(self, message: ChatMessage) -> tuple[int, ...]:
         if self._encoded_by is not self.tokenizer:
             self._encoded, self._encoded_by = {}, self.tokenizer
-        rendered = CHAT_TEMPLATE.format(role=message.role, content=message.content)
+        rendered = self._render(message)
         ids = self._encoded.get(rendered)
         if ids is None:
             ids = tuple(self.tokenizer.encode(rendered))

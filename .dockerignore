@@ -18,3 +18,12 @@ checkpoints
 tests
 *.md
 !README.md
+
+# Secrets and local-only state must never enter the build context.
+.env
+.env.*
+jarvislabs
+jarvislabs.pub
+*.pem
+*.key
+logs

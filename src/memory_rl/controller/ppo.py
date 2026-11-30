@@ -8,6 +8,8 @@ losses, advantages or weights.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -76,8 +78,54 @@ def compute_gae(
     return adv, returns
 
 
-def collect(
+def _run_episode(
     cenv: ControllerEnv,
+    net: ControllerNet,
+    task_id: str,
+    seed: int,
+    generator: torch.Generator,
+) -> Rollout:
+    rollout = Rollout()
+    obs: Observation | None = cenv.reset(task_id, seed=seed)
+    done = False
+    info: dict[str, Any] = {}
+    while not done:
+        assert obs is not None
+        gate, items, logp, value = act(net, obs, greedy=False, generator=generator)
+        next_obs, reward, done, info = cenv.step(gate, items)
+        rollout.obs.append(obs)
+        rollout.gate.append(gate)
+        rollout.items.append(items)
+        rollout.log_prob.append(logp)
+        rollout.value.append(value)
+        rollout.reward.append(reward)
+        rollout.done.append(done)
+        obs = next_obs
+    rollout.episode_returns.append(float(info["episode_return"]))
+    rollout.episode_success.append(bool(info["success"]))
+    assert cenv.episode is not None
+    rollout.episode_edits.append(cenv.episode.counters.edits)
+    return rollout
+
+
+def _merge(parts: list[Rollout]) -> Rollout:
+    merged = Rollout()
+    for part in parts:
+        merged.obs.extend(part.obs)
+        merged.gate.extend(part.gate)
+        merged.items.extend(part.items)
+        merged.log_prob.extend(part.log_prob)
+        merged.value.extend(part.value)
+        merged.reward.extend(part.reward)
+        merged.done.extend(part.done)
+        merged.episode_returns.extend(part.episode_returns)
+        merged.episode_success.extend(part.episode_success)
+        merged.episode_edits.extend(part.episode_edits)
+    return merged
+
+
+def collect(
+    cenvs: ControllerEnv | Sequence[ControllerEnv],
     net: ControllerNet,
     task_ids: list[str],
     *,
@@ -85,30 +133,47 @@ def collect(
     generator: torch.Generator,
     episodes: int,
 ) -> Rollout:
-    rollout = Rollout()
+    """Sample ``episodes`` rollouts, optionally one thread per ``ControllerEnv``.
+
+    LLM calls are I/O bound, so independent episodes run in parallel and vLLM
+    batches them; the PPO update stays single-threaded. Each worker owns its
+    ``ControllerEnv`` (and therefore its agent env), so no mutable state is
+    shared. Episode order, task sampling and per-episode RNG are fixed before
+    dispatch, so the merged rollout is identical to a sequential run.
+    """
+    pool = [cenvs] if isinstance(cenvs, ControllerEnv) else list(cenvs)
+    if not pool:
+        raise ValueError("collect() needs at least one ControllerEnv")
     net.eval()
-    for _ in range(episodes):
-        task_id = task_ids[int(rng.integers(len(task_ids)))]
-        obs: Observation | None = cenv.reset(task_id, seed=int(rng.integers(2**31)))
-        done = False
-        info: dict[str, Any] = {}
-        while not done:
-            assert obs is not None
-            gate, items, logp, value = act(net, obs, greedy=False, generator=generator)
-            next_obs, reward, done, info = cenv.step(gate, items)
-            rollout.obs.append(obs)
-            rollout.gate.append(gate)
-            rollout.items.append(items)
-            rollout.log_prob.append(logp)
-            rollout.value.append(value)
-            rollout.reward.append(reward)
-            rollout.done.append(done)
-            obs = next_obs
-        rollout.episode_returns.append(float(info["episode_return"]))
-        rollout.episode_success.append(bool(info["success"]))
-        assert cenv.episode is not None
-        rollout.episode_edits.append(cenv.episode.counters.edits)
-    return rollout
+
+    # Sample the plan sequentially: one RNG, one deterministic task order.
+    plan = [
+        (task_ids[int(rng.integers(len(task_ids)))], int(rng.integers(2**31)))
+        for _ in range(episodes)
+    ]
+    base_seed = int(generator.initial_seed())
+    generators = [
+        torch.Generator().manual_seed((base_seed + i) % (2**63 - 1)) for i in range(episodes)
+    ]
+
+    def run_bucket(worker: int) -> list[tuple[int, Rollout]]:
+        cenv = pool[worker]
+        return [
+            (i, _run_episode(cenv, net, plan[i][0], plan[i][1], generators[i]))
+            for i in range(worker, episodes, len(pool))
+        ]
+
+    if len(pool) == 1 or episodes == 1:
+        parts = run_bucket(0)
+    else:
+        workers = min(len(pool), episodes)
+        # One task per env: a cenv is never touched by two threads at once.
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            buckets = list(executor.map(run_bucket, range(workers)))
+        parts = [item for bucket in buckets for item in bucket]
+
+    ordered = [rollout for _, rollout in sorted(parts, key=lambda pair: pair[0])]
+    return _merge(ordered)
 
 
 def update(

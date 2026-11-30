@@ -50,7 +50,7 @@ mypy                          # typecheck
 python -m pytest              # tests
 ```
 
-Entry points (see plan.md §11; `configs/evaluation.yaml` lands with Phase 8):
+Entry points (see plan.md §11):
 
 ```bash
 python -m memory_rl.cost.cache_sim --demo                                    # cost simulator demo
@@ -58,8 +58,59 @@ python -m memory_rl.envs.agent_loop --env toy --llm mock                     # a
 python -m memory_rl.evaluation.run_eval --config configs/baselines.yaml      # baselines
 python -m memory_rl.controller.train --config configs/ppo.yaml               # PPO (needs torch)
 scripts/train_sweep.sh checkpoints                                           # 18 PPO runs
+
+# Train the controller against a real frozen LLM (any OpenAI-compatible endpoint,
+# configured in .env). --allow-paid is required because a real endpoint can bill.
+python -m memory_rl.controller.train --config configs/ppo.yaml --llm openai --allow-paid
 python -m memory_rl.web                    # demo UI on :8000; build first: cd web && npm i && npm run build
 ```
+
+### Training against a real LLM
+
+`--llm mock` (the default) is deterministic and needs no network. `--llm openai`
+uses `NOESIS_LLM_BASE_URL`, `NOESIS_LLM_API_KEY` and `NOESIS_LLM_MODEL` from `.env`
+(vLLM, Ollama, llama.cpp, OpenRouter, OpenAI, …) for **both** the calibration pass
+(which sets `Z`) and every training/validation episode. Two things to know:
+
+- `NOESIS_LLM_MAX_CALLS` is a hard per-process cap; raise it well above
+  `calibration_tasks + updates × episodes_per_update + validation` or training stops.
+- Set `tokenizer: hf:<served-model-id>` (aliases: `tiktoken:<encoding>`,
+  `test:char`) so token counts come from the served model's vocabulary and chat
+  template. The HF adapter verifies that per-message rendering is prefix-stable
+  and refuses to run otherwise.
+
+### ALFWorld on a GPU box
+
+```bash
+scripts/setup.sh        # venv + torch/vLLM/ALFWorld, data, weights, serve, health check
+scripts/training.sh     # gate -> pilot -> lambda sweep -> main -> final eval
+```
+
+`setup.sh` installs text-only ALFWorld (no THOR/MaskRCNN), downloads the
+~2.1 GB splits, prefetches the HF tokenizer and weights, writes a mode-600
+`.env`, and starts one vLLM replica per GPU (`scripts/serve.sh`). The client
+spreads calls across replicas through `NOESIS_LLM_BASE_URLS`.
+
+`training.sh` enforces the plan gates, in order:
+
+1. **gate** — full-history success on 20 `valid_seen` tasks must reach 20%, or it
+   exits 3 and tells you to change models rather than train on an incompetent one.
+2. **pilot** — 10 updates; if train success does not move, it exits 4 before
+   spending GPU-days. It prints measured `s/update` and an extrapolated estimate.
+3. **sweep** — λ ∈ {0.3, 1, 3} × {cache, token}, one seed; λ picked on validation.
+4. **main** — best λ per variant × 3 seeds × 120 updates; best checkpoints
+   upload to the HF Hub (`<account>/noesis-ppo-alfworld-<variant>-s<seed>`).
+5. **final** — baselines and both controllers on all 134 `valid_unseen` tasks.
+   Run this once; it is the test split.
+
+Every run logs W&B metrics and records the model, tokenizer commit, git commit
+and seed in its checkpoint metadata.
+
+| Split | ALFWorld dir | Use |
+|---|---|---|
+| `train` | `json_2.1.1/train` | training + reward calibration |
+| `valid` | `json_2.1.1/valid_seen` | gates, λ sweep, checkpoint selection |
+| `test` | `json_2.1.1/valid_unseen` | one final evaluation only |
 
 ## Phases
 
@@ -68,12 +119,12 @@ python -m memory_rl.web                    # demo UI on :8000; build first: cd w
 | 0 | Setup (package, Docker, CI) | ✅ |
 | 1 | Memory engine + token accounting | ✅ |
 | 2 | Cache-aware cost model (pricing profiles, prefix-cache simulator) | ✅ |
-| 3 | Frozen-LLM agent harness (vLLM, mock LLM, toy env, ALFWorld; WebShop is stretch) | ◐ toy env + mock/OpenAI-compatible client; ALFWorld not started |
+| 3 | Frozen-LLM agent harness (vLLM, mock LLM, toy env, ALFWorld; WebShop is stretch) | ◐ ALFWorld adapter + HF tokenizer implemented; not yet run on a GPU box |
 | 4 | Controller MDP + cache/token reward | ✅ |
 | 5 | Baselines (window, obs masking, LLMLingua, threshold compaction, CADOC-style, …) | ◐ LLMLingua not wired into `run_eval` |
-| 6 | PPO controller (cache-reward and token-reward variants) | ✅ (toy env, validation only) |
+| 6 | PPO controller (cache-reward and token-reward variants) | ✅ toy env; parallel rollouts + W&B/HF upload added for ALFWorld |
 | 7 | Budget-constrained extension (PPO-Lagrangian, budget-conditioned), *stretch* | ☐ |
-| 8 | Final evaluation (success vs real-cost Pareto) | ⏭ next |
+| 8 | Final evaluation (success vs real-cost Pareto) | ⏭ runnable via `scripts/training.sh`; no ALFWorld numbers measured yet |
 | 9 | Ablations, novelty re-check, report | ☐ |
 
 ## Docker
@@ -90,8 +141,10 @@ docker compose run --rm app python -m ...  # any project command
 
 - Named volumes persist `uv`, Hugging Face and Torch caches across rebuilds.
 - `./configs`, `./data` and `./results` are bind-mounted; raw benchmark data and secrets
-  are never copied into the image (see `.dockerignore`).
-- CI enforces a 400 MiB image size budget and runs the image's smoke check.
+  are never copied into the image (see `.dockerignore`). `.env` is injected at run time
+  via `env_file`, and `host.docker.internal` is mapped so the container can reach a vLLM
+  server on the host (`NOESIS_LLM_BASE_URL=http://host.docker.internal:8001/v1`).
+- CI builds the image, runs its smoke check, and enforces a 400 MiB size budget.
 
 ## Layout
 

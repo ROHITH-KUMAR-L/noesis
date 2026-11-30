@@ -548,7 +548,12 @@ def build_env(name: str, **overrides: Any) -> AgentEnv:
 
         kwargs = {**load_env_settings(name)["env"], **overrides}
         return KeyHuntEnv(**kwargs)
-    raise SystemExit(f"unknown --env {name!r}; only 'toy' is implemented (ALFWorld: see README)")
+    if name == "alfworld":
+        from memory_rl.envs.alfworld import AlfWorldEnv
+
+        kwargs = {**load_env_settings(name)["env"], **overrides}
+        return AlfWorldEnv(**kwargs)
+    raise SystemExit(f"unknown --env {name!r}; expected 'toy' or 'alfworld'")
 
 
 def build_loop_config(name: str, **overrides: Any) -> LoopConfig:

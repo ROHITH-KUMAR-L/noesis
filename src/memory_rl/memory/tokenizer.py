@@ -117,8 +117,14 @@ class TiktokenTokenizer:
         return ids
 
 
-def build_tokenizer(spec: str = DEFAULT_TOKENIZER_SPEC) -> Tokenizer:
-    """Resolve an explicit tokenizer spec; never falls back to another tokenizer."""
+def build_tokenizer(spec: str = DEFAULT_TOKENIZER_SPEC) -> EncodingTokenizer:
+    """Resolve an explicit tokenizer spec; never falls back to another tokenizer.
+
+    Specs:
+        ``test:char``            deterministic character tokenizer (tests only)
+        ``tiktoken:<encoding>``  e.g. ``tiktoken:o200k_base`` (fast proxy)
+        ``hf:<model>[@<rev>]``   the served model's tokenizer and chat template
+    """
     if spec == "test:char":
         return TestTokenizer()
     if spec.startswith("tiktoken:"):
@@ -128,6 +134,16 @@ def build_tokenizer(spec: str = DEFAULT_TOKENIZER_SPEC) -> Tokenizer:
                 "tiktoken spec must include an encoding name, e.g. tiktoken:cl100k_base"
             )
         return TiktokenTokenizer(encoding_name)
+    if spec.startswith("hf:"):
+        target = spec.split(":", 1)[1]
+        if not target:
+            raise ValueError("hf spec must include a model id, e.g. hf:Qwen/Qwen2.5-7B-Instruct")
+        model, _, revision = target.partition("@")
+        # Imported lazily: the [hf] extra (transformers) is optional for CI.
+        from memory_rl.llm.hf_tokenizer import HFTokenizer
+
+        return HFTokenizer(model, revision=revision or "main")
     raise ValueError(
-        f"unknown tokenizer spec {spec!r}; expected 'test:char' or 'tiktoken:<encoding>'"
+        f"unknown tokenizer spec {spec!r}; expected 'test:char', "
+        "'tiktoken:<encoding>' or 'hf:<model>[@<revision>]'"
     )

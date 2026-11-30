@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -79,6 +80,12 @@ class LLMConfig:
     max_calls: int = 200
     timeout_s: float = 60.0
     max_retries: int = 2
+    #: Further endpoints (vLLM replicas) used round-robin for load spreading.
+    extra_base_urls: tuple[str, ...] = ()
+
+    @property
+    def urls(self) -> tuple[str, ...]:
+        return (self.base_url, *self.extra_base_urls)
 
     @classmethod
     def from_env(cls, dotenv: str | Path | None = DEFAULT_DOTENV) -> LLMConfig:
@@ -93,15 +100,26 @@ class LLMConfig:
             raise LLMError(
                 f"missing {missing}; copy .env.example to .env and fill in the endpoint"
             )
+        base_url = os.environ["NOESIS_LLM_BASE_URL"].rstrip("/")
+        extra = tuple(
+            url.rstrip("/")
+            for url in os.environ.get("NOESIS_LLM_BASE_URLS", "").split(",")
+            if url.strip()
+        )
         return cls(
-            base_url=os.environ["NOESIS_LLM_BASE_URL"].rstrip("/"),
+            base_url=base_url,
             api_key=os.environ["NOESIS_LLM_API_KEY"],
             model=os.environ["NOESIS_LLM_MODEL"],
             max_calls=int(os.environ.get("NOESIS_LLM_MAX_CALLS", "200")),
+            extra_base_urls=tuple(url for url in extra if url != base_url),
         )
 
     def redacted(self) -> dict[str, Any]:
-        return {"base_url": self.base_url, "model": self.model, "max_calls": self.max_calls}
+        return {
+            "base_urls": list(self.urls),
+            "model": self.model,
+            "max_calls": self.max_calls,
+        }
 
 
 class OpenAICompatibleBackend:
@@ -110,41 +128,54 @@ class OpenAICompatibleBackend:
     def __init__(self, config: LLMConfig) -> None:
         self.config = config
         self.calls = 0
+        # Episodes roll out on several threads; the cap must not be overrun by a race.
+        self._call_lock = threading.Lock()
+        self._url_cursor = 0
 
     @property
     def name(self) -> str:
         return f"openai-compatible:{self.config.model}"
 
+    def _take_call(self) -> tuple[str, int]:
+        """Reserve one call and pick an endpoint (round-robin across replicas)."""
+        urls = self.config.urls
+        with self._call_lock:
+            if self.calls >= self.config.max_calls:
+                raise LLMCallCapExceeded(
+                    f"call cap reached ({self.config.max_calls}); raise NOESIS_LLM_MAX_CALLS"
+                )
+            self.calls += 1
+            index = self._url_cursor % len(urls)
+            self._url_cursor += 1
+        return urls[index], self.calls
+
     def generate(self, messages: Sequence[ChatMessage], *, max_tokens: int) -> LLMResponse:
-        if self.calls >= self.config.max_calls:
-            raise LLMCallCapExceeded(
-                f"call cap reached ({self.config.max_calls}); raise NOESIS_LLM_MAX_CALLS"
-            )
         payload = {
             "model": self.config.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "temperature": 0,
             "max_tokens": max_tokens,
         }
-        request = urllib.request.Request(
-            f"{self.config.base_url}/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.config.api_key}",
-                "User-Agent": "noesis-memory-rl/0.1",
-            },
-            method="POST",
-        )
+        body = json.dumps(payload).encode("utf-8")
         last_error: Exception | None = None
         for attempt in range(self.config.max_retries + 1):
-            self.calls += 1
+            base_url, _call = self._take_call()
+            request = urllib.request.Request(
+                f"{base_url}/chat/completions",
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.config.api_key}",
+                    "User-Agent": "noesis-memory-rl/0.1",
+                },
+                method="POST",
+            )
             start = time.monotonic()
             try:
                 with urllib.request.urlopen(request, timeout=self.config.timeout_s) as response:
-                    body = json.loads(response.read().decode("utf-8"))
+                    parsed = json.loads(response.read().decode("utf-8"))
                 latency = time.monotonic() - start
-                return self._parse(body, latency)
+                return self._parse(parsed, latency)
             except urllib.error.HTTPError as exc:
                 last_error = exc
                 if exc.code < 500 and exc.code != 429:

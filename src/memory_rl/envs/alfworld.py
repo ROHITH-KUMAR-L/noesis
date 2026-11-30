@@ -59,7 +59,9 @@ SYSTEM_PROMPT = (
     "and receptacle names from the observations. Useful commands: look; inventory; "
     "go to <receptacle>; open <receptacle>; take <object> from <receptacle>; "
     "put <object> in/on <receptacle>; heat/cool/clean <object> with <receptacle>. "
-    "Never invent objects. Keep going until the task is complete."
+    "Never invent objects. Each observation lists the currently available actions. "
+    "Copy exactly one of those commands after 'Action:'. Commands from older "
+    "observations may no longer be available. Keep going until the task is complete."
 )
 
 _TASK_RE = re.compile(r"Your task is to:\s*(.+?)(?:\n|$)", re.DOTALL)
@@ -240,12 +242,12 @@ class AlfWorldEnv:
         with _TEXTWORLD_LOCK:
             inner = self._worker(split)
             inner.load(path)
-            text, _infos = inner.reset()
+            text, infos = inner.reset()
         observation, instruction = parse_observation(str(text))
         self._active = inner
         self._steps = 0
         self._done = False
-        return AgentObservation(text=observation, instruction=instruction)
+        return AgentObservation(text=_with_actions(observation, infos), instruction=instruction)
 
     def step(self, action_text: str) -> tuple[AgentObservation, float, bool, dict[str, Any]]:
         if self._active is None:
@@ -267,7 +269,19 @@ class AlfWorldEnv:
         if done and not won and self._steps >= self.max_steps:
             info["step_limit"] = True
         self._done = bool(done)
-        return AgentObservation(text=str(text)), reward, bool(done), info
+        return AgentObservation(text=_with_actions(str(text), infos)), reward, bool(done), info
+
+
+def _with_actions(text: str, infos: dict[str, Any]) -> str:
+    """Expose simulator-available commands, never expert plans or gold labels.
+
+    This is prompt assistance, not constrained decoding or silent action repair.
+    All memory methods use these same observations and pay their token cost.
+    """
+    commands = list(infos.get("admissible_commands") or [])
+    if not commands:
+        return text
+    return text + "\n\nAvailable actions (choose exactly one):\n" + "\n".join(commands)
 
 
 def parse_observation(text: str) -> tuple[str, str]:

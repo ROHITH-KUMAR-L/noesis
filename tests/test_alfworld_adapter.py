@@ -93,6 +93,7 @@ def test_reset_and_step_wire_the_world(adapter: tuple[alf.AlfWorldEnv, _FakeInne
     task_id = env.task_ids("train")[0]
     obs = env.reset(task_id, seed=0)
     assert obs.instruction == "examine the alarmclock with the desklamp."
+    assert "Available actions (choose exactly one):\nlook" in obs.text
     assert inner.loaded == ["/data/json_2.1.1/train/game_1"]
 
     obs, reward, done, info = env.step("Thought: go.\nAction: go to desk 1")
@@ -100,6 +101,7 @@ def test_reset_and_step_wire_the_world(adapter: tuple[alf.AlfWorldEnv, _FakeInne
     assert reward == 0.0 and not done
     assert info["success"] is False
     assert info["admissible_commands"] == ["look", "inventory"]
+    assert "Available actions (choose exactly one):\nlook\ninventory" in obs.text
 
     _, reward, done, info = env.step("Thought: not an action")
     assert inner.commands[-1] == ""  # unparseable -> empty command, never rewritten

@@ -25,6 +25,7 @@ MAX_LEN="${NOESIS_VLLM_MAX_LEN:-8192}"
 GPU_UTIL="${NOESIS_VLLM_GPU_UTIL:-0.78}"
 MAX_SEQS="${NOESIS_VLLM_MAX_SEQS:-12}"
 API_KEY="${NOESIS_LLM_API_KEY:-local-noesis}"
+VLLM="${NOESIS_VENV:-$HOME/.venvs/myenv}/bin/vllm"
 PIDFILE="logs/vllm-${PORT}.pid"
 LOGFILE="logs/vllm-${PORT}.log"
 
@@ -42,7 +43,7 @@ require_gpu() {
 }
 
 start() {
-  command -v vllm >/dev/null 2>&1 || {
+  [ -x "$VLLM" ] || {
     echo "error: vllm not found; run scripts/setup.sh" >&2; exit 1;
   }
   require_gpu
@@ -51,7 +52,7 @@ start() {
     return
   fi
   echo "starting one vLLM service model=$SERVED gpu=0 port=$PORT"
-  CUDA_VISIBLE_DEVICES=0 nohup vllm serve "$MODEL" \
+  CUDA_VISIBLE_DEVICES=0 nohup "$VLLM" serve "$MODEL" \
     --host 127.0.0.1 --port "$PORT" \
     --served-model-name "$SERVED" \
     --max-model-len "$MAX_LEN" \

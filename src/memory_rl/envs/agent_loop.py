@@ -387,6 +387,18 @@ class AgentEpisode:
             "cost_unit": "usd" if self.meter.variant == "cache" else "tokens",
             "provider_usage_available": bool(self.provider_usage),
         }
+        if self.env.name == "alfworld":
+            from memory_rl.envs.alfworld import parse_action
+
+            commands = [parse_action(turn.llm_text) for turn in self.turns]
+            record["unparseable_actions"] = sum(command is None for command in commands)
+            record["unique_commands"] = len({command for command in commands if command})
+            record["nothing_happens_turns"] = sum(
+                "nothing happens" in turn.observation.lower() for turn in self.turns
+            )
+        if self.profile and self.profile.illustrative:
+            record["cost_unit"] = "illustrative_cost_units"
+            record["cost_is_illustrative"] = True
         validate_record(record)
         return record
 

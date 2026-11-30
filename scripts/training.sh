@@ -37,7 +37,7 @@ done
 MAIN_UPDATES="${MAIN_UPDATES:-120}"
 SWEEP_UPDATES="${SWEEP_UPDATES:-20}"
 MAIN_SEEDS="${MAIN_SEEDS:-3}"
-WORKERS="${WORKERS:-24}"
+WORKERS="${WORKERS:-12}"
 GATE_TASKS="${GATE_TASKS:-20}"
 GATE_THRESHOLD="${GATE_THRESHOLD:-0.20}"
 TRAIN_CONFIG="configs/ppo_alfworld.yaml"
@@ -77,7 +77,7 @@ except Exception:
 PY
 )"
 [ -n "$HF_USER" ] || die "could not resolve the HF account; set HF_REPO_PREFIX explicitly"
-HF_REPO_PREFIX="${HF_REPO_PREFIX:-$HF_USER/noesis-ppo-alfworld}"
+HF_REPO="rohithkumarl/noesis"
 
 RUN_DIR="${RUN_DIR:-results/run_$(date +%Y%m%d_%H%M%S)}"
 mkdir -p "$RUN_DIR/logs" "$RUN_DIR/stages"
@@ -106,12 +106,15 @@ train_run() { # variant lam seed updates outdir tag upload
   local upload="${7:-0}"
   local -a upload_args=()
   if [ "$upload" = "1" ]; then
-    upload_args=(--hf-repo "$HF_REPO_PREFIX-${variant}-s${seed}${tag}")
+    upload_args=(--hf-repo "$HF_REPO" --hf-public)
+  else
+    upload_args=(--hf-repo "")
   fi
   "$PY" -m memory_rl.controller.train \
     --config "$TRAIN_CONFIG" --llm openai --allow-paid \
     --variant "$variant" --lam "$lam" --seed "$seed" --updates "$updates" \
     --workers "$WORKERS" --out "$outdir" --tag "$tag" \
+    --tokenizer "hf:${NOESIS_LLM_MODEL:?serving model missing from .env}" \
     "${upload_args[@]}" \
     2>&1 | tee "$RUN_DIR/logs/train_${variant}_lam${lam}_s${seed}${tag}.log"
 }
@@ -168,7 +171,7 @@ EOF
 run_pilot() {
   log "PILOT: 10 updates; the policy must move before the full run"
   train_run cache 1.0 0 10 "$RUN_DIR/pilot" "_pilot"
-  local history="$RUN_DIR/pilot/ppo_cache_lam1_anthropic-sonnet-5-5_s0_pilot/history.json"
+  local history="$RUN_DIR/pilot/ppo_cache_lam1_local-vllm-illustrative_s0_pilot/history.json"
   local ok=0
   "$PY" - "$history" "$RUN_DIR/pilot/guard.json" <<'PY' || ok=1
 import json, sys
@@ -307,7 +310,9 @@ PY
 
 # --- run ---------------------------------------------------------------------
 run_stage() {
-  local name="$1" function="$2" marker="$RUN_DIR/stages/${name}.complete"
+  local name="$1"
+  local function="$2"
+  local marker="$RUN_DIR/stages/${name}.complete"
   if [ -f "$marker" ]; then
     echo "stage $name already complete; resuming after it"
     return

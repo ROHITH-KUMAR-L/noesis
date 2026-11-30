@@ -64,7 +64,11 @@ def render_final_plots(summary_path: str | Path, output_dir: str | Path) -> list
     fig, axis = plt.subplots(figsize=(7, 4.5))
     for row in rows:
         axis.scatter(row["real_cost_mean"], row["success_mean"], label=str(row["method"]))
-    axis.set(xlabel="Mean real cost (USD)", ylabel="Success rate", title="Noesis ALFWorld results")
+    axis.set(
+        xlabel="Mean modeled cost (see run cost interpretation)",
+        ylabel="Success rate",
+        title="Noesis ALFWorld results",
+    )
     axis.legend(loc="best")
     fig.tight_layout()
     paths = [out / "success_vs_cost.png", out / "success_vs_cost.svg"]
@@ -103,7 +107,7 @@ def push_run(
     for name in upload_manifest(out)["paths"]:
         api.upload_file(
             path_or_fileobj=str(out / name),
-            path_in_repo=name,
+            path_in_repo=f"runs/{out.parent.parent.name}/{out.name}/{name}",
             repo_id=repo_id,
             commit_message=f"upload {name}",
         )

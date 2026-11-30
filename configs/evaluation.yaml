@@ -7,7 +7,7 @@ split: test
 tasks: 134
 seeds: [0, 1, 2]
 workers: 12
-profiles: [anthropic-sonnet-5-5]
+profiles: [local-vllm-illustrative]
 tokenizer: hf:Qwen/Qwen2.5-7B-Instruct-AWQ
 out: results/eval_test
 confirm_test: true

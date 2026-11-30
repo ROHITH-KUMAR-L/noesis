@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import os
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -87,6 +88,12 @@ def run_policy_on_tasks(
             )  # fmt: skip
             episode.run(policy)
             record = episode.record(method=method, variant=variant, knob=str(knob))
+            print(
+                f"[episode {index + 1}/{len(plan)}] {method} "
+                f"success={episode.success} turns={len(episode.turns)} "
+                f"terminal={episode.terminal_reason}",
+                flush=True,
+            )
             out.append((index, record, episode))
         return out
 
@@ -153,7 +160,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         grid = {args.method: [args.knob] if args.knob is not None else None}
     else:
         grid = cfg.get("methods") or {m: None for m in BASELINES}
-    tokenizer = build_tokenizer(cfg.get("tokenizer", DEFAULT_TOKENIZER))
+    tokenizer_spec = cfg.get("tokenizer", DEFAULT_TOKENIZER)
+    if env_name == "alfworld" and (args.llm or cfg.get("llm")) == "openai":
+        served_model = os.environ.get("NOESIS_LLM_MODEL")
+        if served_model:
+            tokenizer_spec = f"hf:{served_model}"
+    tokenizer = build_tokenizer(tokenizer_spec)
 
     out_dir = Path(args.out or cfg.get("out", f"results/eval_{split}"))
     records_path = out_dir / "records.jsonl"
@@ -197,10 +209,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             "measured on the configured env/LLM; see env/llm/tokenizer fields"
         ),
         "rows": rows,
+        "cost_interpretation": {
+            name: (
+                "illustrative simulated cost units; not measured USD or actual vLLM cache hits"
+                if get_profile(name).illustrative
+                else "provider-profile counterfactual cost; not a measured invoice"
+            )
+            for name in profiles
+        },
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
     if split == "test":
         render_final_plots(out_dir / "summary.json", out_dir / "plots")
+    if any(get_profile(name).illustrative for name in profiles):
+        print(
+            "COST WARNING: the legacy '$' table header below is NOT a measured dollar bill. "
+            "local-vllm-illustrative uses simulated normalized cache weights.",
+            flush=True,
+        )
     print(format_table(rows))
     print(f"wrote {records_path} and {out_dir / 'summary.json'}")
     return 0

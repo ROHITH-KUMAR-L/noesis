@@ -57,3 +57,5 @@ web/dist/
 #----ssh keys------------------------------------------------------------------
 jarvislabs
 jarvislabs.pub
+
+docs/superpowers

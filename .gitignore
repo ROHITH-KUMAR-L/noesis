@@ -26,6 +26,11 @@ htmlcov/
 !.env.example
 *.pem
 *.key
+# SSH keypair used for remote GPU boxes (e.g. JarvisLabs); never commit.
+jarvislabs
+jarvislabs.pub
+id_rsa
+id_ed25519
 
 # --- Generated artifacts ------------------------------------------------------
 checkpoints/
@@ -44,3 +49,7 @@ data/raw/
 # --- Web UI -----------------------------------------------------------------
 web/node_modules/
 web/dist/
+
+#----ssh keys------------------------------------------------------------------
+jarvislabs
+jarvislabs.pub

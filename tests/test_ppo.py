@@ -170,3 +170,32 @@ def test_trained_policy_runs_as_memory_policy(tmp_path: Path) -> None:
     episode = factory("keyhunt-valid-0000", 0).run(load_policy(path))
     record = episode.record(method="ppo_token")
     assert record["terminal_reason"] in {"success", "step_limit", "context_overflow", "env_done"}
+
+
+def test_train_openai_requires_explicit_opt_in() -> None:
+    # Wiring the real endpoint must fail loudly until the caller opts in, before
+    # any episode runs (no accidental paid call from a config typo).
+    from memory_rl.controller.train import TrainConfig, train
+
+    cfg = TrainConfig(llm="openai", updates=1, calibration_tasks=1, valid_tasks=1)
+    with pytest.raises(SystemExit, match="allow-paid"):
+        train(cfg, PPOConfig(episodes_per_update=1, epochs=1, minibatch_size=8))
+
+
+def test_train_records_the_frozen_llm_in_metadata(tmp_path: Path) -> None:
+    # A short mock run must record the backend it actually used, so a checkpoint
+    # can never be mistaken for a real-LLM or ALFWorld result.
+    import json
+
+    from memory_rl.controller.train import TrainConfig, train
+
+    torch.set_num_threads(1)
+    cfg = TrainConfig(
+        llm="mock", updates=1, validate_every=1, valid_tasks=1,
+        calibration_tasks=1, out=str(tmp_path),
+    )  # fmt: skip
+    ppo = PPOConfig(episodes_per_update=1, epochs=1, minibatch_size=8)
+    best = train(cfg, ppo, log=lambda *_: None)
+    meta = json.loads((best.parent / "history.json").read_text())
+    assert meta["meta"]["llm"] == "mock:scripted-keyhunt-v1"
+    assert meta["meta"]["env"] == "toy"

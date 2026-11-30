@@ -58,8 +58,30 @@ python -m memory_rl.envs.agent_loop --env toy --llm mock                     # a
 python -m memory_rl.evaluation.run_eval --config configs/baselines.yaml      # baselines
 python -m memory_rl.controller.train --config configs/ppo.yaml               # PPO (needs torch)
 scripts/train_sweep.sh checkpoints                                           # 18 PPO runs
+
+# Train the controller against a real frozen LLM (any OpenAI-compatible endpoint,
+# configured in .env). --allow-paid is required because a real endpoint can bill.
+python -m memory_rl.controller.train --config configs/ppo.yaml --llm openai --allow-paid
 python -m memory_rl.web                    # demo UI on :8000; build first: cd web && npm i && npm run build
 ```
+
+### Training against a real LLM
+
+`--llm mock` (the default) is deterministic and needs no network. `--llm openai`
+uses `NOESIS_LLM_BASE_URL`, `NOESIS_LLM_API_KEY` and `NOESIS_LLM_MODEL` from `.env`
+(vLLM, Ollama, llama.cpp, OpenRouter, OpenAI, …) for **both** the calibration pass
+(which sets `Z`) and every training/validation episode. Two things to know:
+
+- `NOESIS_LLM_MAX_CALLS` is a hard per-process cap; raise it well above
+  `calibration_tasks + updates × episodes_per_update + validation` or training stops.
+- Token accounting still uses the configured `tokenizer` (tiktoken `o200k_base` by
+  default). It is **not** your serving model's tokenizer, so treat per-token costs as
+  an approximation until the HF-tokenizer adapter lands. Pick a model/tokenizer pairing
+  intentionally and report it with any result.
+
+The only implemented environment today is the toy KeyHunt env; ALFWorld is still a
+separate adapter. A controller trained this way is a toy-env result, not an ALFWorld
+or benchmark result.
 
 ## Phases
 

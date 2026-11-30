@@ -34,8 +34,11 @@ another (port 5173, which proxies `/api` to 8000).
 
 Real LLM (not tested yet): copy `.env.example` to `.env` and fill in `NOESIS_LLM_BASE_URL`,
 `NOESIS_LLM_API_KEY`, `NOESIS_LLM_MODEL` and `NOESIS_LLM_MAX_CALLS`. Then add
-`--llm openai --allow-paid` to `agent_loop` or `run_eval`. The call cap is enforced. No paid call
-has been made.
+`--llm openai --allow-paid` to `agent_loop`, `run_eval` **or** `controller.train` (the last
+uses the same endpoint for calibration `Z` and every episode). Set
+`NOESIS_LLM_MAX_CALLS` above the total call count or training stops mid-run. The call cap is
+enforced. No paid call has been made. Token accounting still uses tiktoken, not the serving
+model's tokenizer, so per-token costs are an approximation until the HF adapter lands.
 
 ## Done
 

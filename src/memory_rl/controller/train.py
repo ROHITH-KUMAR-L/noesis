@@ -6,6 +6,12 @@
 Training uses TRAIN tasks only; checkpoint selection uses deterministic (argmax)
 evaluation on VALID tasks, scored by the variant's own training objective. The
 test split is never touched here.
+
+The frozen LLM is selected with ``--llm``: ``mock`` (default, deterministic, no
+network) or ``openai`` (any OpenAI-compatible ``/chat/completions`` endpoint,
+configured through ``.env``; requires ``--allow-paid`` because a real endpoint can
+spend money). The same backend is used for calibration and for every episode, so
+``Z`` and the trajectory costs come from one consistent LLM.
 """
 
 from __future__ import annotations
@@ -32,17 +38,27 @@ from memory_rl.controller.policy import (
     save_checkpoint,
 )
 from memory_rl.controller.ppo import PPOConfig, collect, update
-from memory_rl.controller.reward import RewardConfig, calibrate_z, step_cost
+from memory_rl.controller.reward import (
+    CALIBRATION_TASKS,
+    RewardConfig,
+    calibrate_z,
+    step_cost,
+)
 from memory_rl.cost import CacheAwareCostMeter, get_profile
-from memory_rl.envs.agent_loop import AgentEpisode, build_env, build_loop_config
+from memory_rl.envs.agent_loop import (
+    AgentEpisode,
+    build_env,
+    build_llm,
+    build_loop_config,
+)
 from memory_rl.evaluation.records import config_hash, git_commit
-from memory_rl.llm.mock import ScriptedKeyHuntLLM
 from memory_rl.memory import TiktokenTokenizer
 
 
 @dataclass(frozen=True, slots=True)
 class TrainConfig:
     env: str = "toy"
+    llm: str = "mock"  # "mock" | "openai" (any OpenAI-compatible endpoint via .env)
     profile: str = "anthropic-sonnet-5-5"
     variant: str = "cache"
     lam: float = 1.0
@@ -50,6 +66,7 @@ class TrainConfig:
     updates: int = 150
     validate_every: int = 10
     valid_tasks: int = 30
+    calibration_tasks: int = CALIBRATION_TASKS
     tokenizer: str = "o200k_base"
     out: str = "checkpoints"
     keep_bias: float = 3.0
@@ -91,7 +108,9 @@ def evaluate_policy(
     }
 
 
-def train(config: TrainConfig, ppo: PPOConfig, *, log: Any = print) -> Path:
+def train(
+    config: TrainConfig, ppo: PPOConfig, *, allow_paid: bool = False, log: Any = print
+) -> Path:
     torch.manual_seed(config.seed)
     rng = np.random.default_rng(config.seed)
     generator = torch.Generator().manual_seed(config.seed)
@@ -100,7 +119,7 @@ def train(config: TrainConfig, ppo: PPOConfig, *, log: Any = print) -> Path:
     loop = build_loop_config(config.env)
     profile = get_profile(config.profile)
     tokenizer = TiktokenTokenizer(config.tokenizer)
-    llm = ScriptedKeyHuntLLM()
+    llm = build_llm(config.llm, allow_paid=allow_paid)
 
     def make_episode(task_id: str, seed: int, split: str = "train") -> AgentEpisode:
         return AgentEpisode(
@@ -108,9 +127,10 @@ def train(config: TrainConfig, ppo: PPOConfig, *, log: Any = print) -> Path:
             tokenizer=tokenizer, profile=profile, config=loop, split=split,
         )  # fmt: skip
 
+    calibration_ids = list(env.task_ids("train"))[: config.calibration_tasks]
     z = calibrate_z(
         env, llm=llm, tokenizer=tokenizer, profile=profile, variant=config.variant,
-        loop_config=loop,
+        task_ids=calibration_ids, loop_config=loop,
     )  # fmt: skip
     reward = RewardConfig(config.variant, z=z, lam=config.lam)
     cenv = ControllerEnv(make_episode, reward)
@@ -175,11 +195,15 @@ def train(config: TrainConfig, ppo: PPOConfig, *, log: Any = print) -> Path:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Train the PPO memory controller")
     parser.add_argument("--config")
+    parser.add_argument("--env")
+    parser.add_argument("--llm", choices=["mock", "openai"])
+    parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--variant", choices=["cache", "token"])
     parser.add_argument("--lam", type=float)
     parser.add_argument("--seed", type=int)
     parser.add_argument("--updates", type=int)
     parser.add_argument("--profile")
+    parser.add_argument("--calibration-tasks", dest="calibration_tasks", type=int)
     parser.add_argument("--out")
     parser.add_argument("--keep-bias", dest="keep_bias", type=float)
     parser.add_argument("--tag")
@@ -187,16 +211,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     cfg = _load(args.config)
     train_cfg = {k: v for k, v in cfg.items() if k in TrainConfig.__dataclass_fields__}
-    for key in ("variant", "lam", "seed", "updates", "profile", "out", "keep_bias", "tag"):
+    cli_overrides = (
+        "env", "llm", "variant", "lam", "seed", "updates", "profile",
+        "calibration_tasks", "out", "keep_bias", "tag",
+    )  # fmt: skip
+    for key in cli_overrides:
         value = getattr(args, key)
         if value is not None:
             train_cfg[key] = value
     ppo_cfg = PPOConfig(**cfg.get("ppo", {}))
     if args.smoke:
-        train_cfg.update(updates=2, validate_every=1, valid_tasks=2)
+        train_cfg.update(updates=2, validate_every=1, valid_tasks=2, calibration_tasks=2)
         ppo_cfg = PPOConfig(episodes_per_update=2, epochs=1, minibatch_size=16)
     torch.set_num_threads(1)
-    path = train(TrainConfig(**train_cfg), ppo_cfg)
+    path = train(TrainConfig(**train_cfg), ppo_cfg, allow_paid=args.allow_paid)
     print(f"best checkpoint: {path}")
     return 0
 

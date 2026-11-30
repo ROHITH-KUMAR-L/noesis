@@ -26,8 +26,7 @@ RUN uv venv --python /usr/local/bin/python /opt/venv \
 # --- runtime -----------------------------------------------------------------
 FROM python:3.11-slim-bookworm AS runtime
 
-# uid/gid 1000 matches the host user so bind-mounted ./data, ./configs and
-# ./results stay writable from the container.
+# uid/gid 1000 matches the host user for the read-only demo configuration bind mount.
 RUN groupadd --gid 1000 app \
  && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin app
 
@@ -37,12 +36,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    HF_HOME=/home/app/.cache/huggingface \
-    TORCH_HOME=/home/app/.cache/torch \
-    UV_CACHE_DIR=/home/app/.cache/uv \
-    NOESIS_CONFIG_DIR=/app/configs \
-    NOESIS_DATA_DIR=/app/data \
-    NOESIS_RESULTS_DIR=/app/results
+    NOESIS_CONFIG_DIR=/app/configs
 
 RUN mkdir -p /app /home/app/.cache \
  && chown -R app:app /app /home/app

@@ -18,7 +18,7 @@ GPU VM, bound to loopback, accessed with an SSH tunnel. Training is not restarte
 - [x] Remove the retired runtime environment and scripted backend; migrate
   generic unit coverage to test-only injected doubles and ALFWorld contracts.
 - [x] Update runtime defaults, Docker, CI, documentation and launcher scripts.
-- [ ] Verify unit checks locally; deploy to the existing VM; start its existing
+- [x] Verify unit checks locally; deploy to the existing VM; start its existing
   Qwen service; run a real validation episode; verify the tunnel endpoint.
 
 ## Safety and verification
@@ -51,3 +51,19 @@ three recorded training commits, verified identical, and pinned in
 configs/live_training_profile.yaml. Unknown legacy provenance fails closed.
 New checkpoints embed profile_config. Model identity checks compare configured
 model IDs; they do not attest a remote service's weights cryptographically.
+
+## Verification
+
+- Local: 230 passed, 2 optional skips; Ruff, mypy, package smoke and shell
+  syntax checks passed. The Vite production build passed.
+- VM: 16 focused tests passed with actual ALFWorld integration enabled.
+- Deployed commit 7ae9860: validation task `valid-0002`, cache λ=0.3 checkpoint,
+  actual Qwen2.5-14B-Instruct-AWQ, exact pinned tokenizer revision, five model
+  calls, `success=true`, zero memory edits. No benchmark claim is inferred.
+- Native server and SSH-forwarded HTTP API verified. The retired local
+  container was stopped to avoid serving a different interface by accident.
+- Docker rebuild is a separate local verification still in progress; the
+  demonstration uses the verified native VM launcher, not an unverified image.
+- Automated browser capture was unavailable because no Chromium executable
+  is installed. The production bundle and API were checked, but no visual
+  screenshot verification is claimed.

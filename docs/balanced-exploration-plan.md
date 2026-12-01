@@ -21,7 +21,7 @@ identical states; Qwen trajectories can still vary.
 - [x] Add mode/seed controls and unmistakable exploration disclosure to the
   existing live interface. Show KEEP/COMPRESS/PRUNE counts without promising
   all operations or a successful task in any single run.
-- [ ] Verify full suite, Ruff, mypy, UI build and Docker; deploy to existing VM
+- [x] Verify full suite, Ruff, mypy, UI build and Docker; deploy to existing VM
   without interrupting any user-started episode. Verify actual ALFWorld calls.
 
 Implementation stays in the existing feature branch and myenv environment.
@@ -33,3 +33,17 @@ passed. Fresh review found no important issues; the suggested integration test
 was added and verifies an actual memory-engine override with source audit and
 distinct result method. Existing validated CPU image was incrementally updated
 with the new web runtime and production UI; no dependencies changed.
+
+Deployment checks: no active episode was found before restart. VM checks passed
+27 tests including actual ALFWorld integration. A live validation task 1 run,
+episode seed 0 / derived sampling seed 1613964293, produced 13 KEEP-history
+turns, 5 COMPRESS and 9 PRUNE operations in its first 27 turns. This is a
+measured demonstration of the automatic rule, not a trained-policy result or
+a guarantee of success. Each sampled turn retains the unchanged MLP
+recommendation in its audit.
+
+The completed 30-turn check contained 13 KEEP-history turns, 7 COMPRESS and
+10 PRUNE operations. Its honest terminal outcome was context_overflow
+(success=false). The distinct result method was balanced_exploration_cache.
+Snapshot status checks confirmed sampled COMPRESS/PRUNE reached the real
+memory engine. These edits demonstrate the mechanism, not improved accuracy.

@@ -66,6 +66,22 @@ Prowl graph checks were unavailable because the checkout has no Prowl index.
 The serving script also now takes its default model from `NOESIS_LLM_MODEL`:
 an automatic restart does not silently revert the configured 14B model to 7B.
 
+## ALFWorld's expert raising inside `step`
+
+Upstream ALFWorld computes a handcoded-expert diagnostic action on every step.
+For some valid game states it raises (observed: `IndexError: Cannot choose from
+an empty sequence` in `random.choice`). That exception came from the simulator,
+not the controller, and previously aborted an entire update.
+
+The adapter now catches failures from the underlying TextWorld/ALFWorld
+`step()` only, ends that episode with `success: false`, and records
+`env_error: <ExceptionType>` so the episode's terminal reason becomes
+`fatal_error`. The error type is kept; the message is not embedded in the
+observation. Reward for that turn is the LLM cost already paid, with no success
+credit, and PPO treats it as terminal. Aggregate metrics therefore count it as
+a failure, not as success or a silent retry-out. A failure inside `reset()` is
+not contained and still aborts the rollout.
+
 ## LLM timeouts under one shared engine
 
 A rollout failure of `LLMError: ... timed out` is a client-side deadline, not a

@@ -137,6 +137,10 @@ updates are not. Validation or Hub failures do not discard the saved controller.
 Direct Python invocation must explicitly pass `--resume` for an existing run.
 Incompatible config/model/tokenizer/prompt/schema changes are rejected.
 
+An ALFWorld simulator exception (for example its internal handcoded expert
+raising `IndexError`) now ends only that episode as `fatal_error`; it no longer
+aborts the update. The episode is counted as a failure.
+
 A local engine shared by 12 workers can queue a request for minutes. The client
 allows 180 s per attempt and 3 retries (`NOESIS_LLM_TIMEOUT_S`,
 `NOESIS_LLM_MAX_RETRIES`); a timeout aborts only the in-flight rollout and

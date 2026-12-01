@@ -301,6 +301,8 @@ class AgentEpisode:
             if info.get("success"):
                 self.success = True
                 terminal = TerminalReason.SUCCESS
+            elif info.get("env_error"):
+                terminal = TerminalReason.FATAL_ERROR
             elif info.get("step_limit"):
                 terminal = TerminalReason.STEP_LIMIT
             else:

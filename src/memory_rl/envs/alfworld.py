@@ -260,7 +260,26 @@ class AlfWorldEnv:
         if action is None:
             action = ""
         with _TEXTWORLD_LOCK:
-            text, _score, done, infos = self._active.step(action)
+            try:
+                text, _score, done, infos = self._active.step(action)
+            except Exception as exc:
+                # Upstream ALFWorld computes a diagnostic handcoded-expert action
+                # inside step() and can raise (e.g. IndexError from random.choice
+                # on an empty object list) for a valid game state. One such game
+                # must not abort a whole multi-update sweep. Record the failure
+                # honestly and end only this episode; the message stays local.
+                self._done = True
+                info.update({
+                    "won": False,
+                    "success": False,
+                    "admissible_commands": [],
+                    "env_error": type(exc).__name__,
+                })
+                note = (
+                    "The environment could not complete this command "
+                    f"({type(exc).__name__}); the episode has ended."
+                )
+                return AgentObservation(text=note), 0.0, True, info
         won = bool(infos.get("won", False))
         reward = 1.0 if won else 0.0
         info["won"] = won

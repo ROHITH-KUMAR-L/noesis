@@ -66,6 +66,29 @@ Prowl graph checks were unavailable because the checkout has no Prowl index.
 The serving script also now takes its default model from `NOESIS_LLM_MODEL`:
 an automatic restart does not silently revert the configured 14B model to 7B.
 
+## LLM timeouts under one shared engine
+
+A rollout failure of `LLMError: ... timed out` is a client-side deadline, not a
+controller or checkpoint failure. Twelve workers share one vLLM process; long
+6k-token prefills and KV-cache pressure can queue a request. The client now
+defaults to **180 s per attempt, 3 retries**, with capped exponential backoff
+and jitter so retries do not re-queue in lockstep. Override with
+`NOESIS_LLM_TIMEOUT_S` and `NOESIS_LLM_MAX_RETRIES`; invalid values fail before
+paid work. The final error names the attempt count (never the API key).
+
+If timeouts repeat, measure before changing anything:
+
+```bash
+curl -fsS http://127.0.0.1:8001/metrics | grep -E \
+  'num_requests_waiting|num_requests_running|gpu_cache_usage_perc'
+tail -50 logs/vllm-8001.log
+```
+
+High waiting with near-100% KV cache means the batch is oversubscribed: lower
+`WORKERS` (for example 8) or raise `NOESIS_VLLM_GPU_UTIL` deliberately. A wedged
+engine needs `scripts/serve.sh restart`, but a completed update is already in
+`recovery.pt`; rerunning the same sweep command resumes from it.
+
 ## Early stopping and sweep budget
 
 The sweep now defaults to 10 updates per run (60 across six runs), validation

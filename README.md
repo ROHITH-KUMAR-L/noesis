@@ -137,6 +137,12 @@ updates are not. Validation or Hub failures do not discard the saved controller.
 Direct Python invocation must explicitly pass `--resume` for an existing run.
 Incompatible config/model/tokenizer/prompt/schema changes are rejected.
 
+A local engine shared by 12 workers can queue a request for minutes. The client
+allows 180 s per attempt and 3 retries (`NOESIS_LLM_TIMEOUT_S`,
+`NOESIS_LLM_MAX_RETRIES`); a timeout aborts only the in-flight rollout and
+resumes from the last completed update. If timeouts repeat, check
+`vllm:num_requests_waiting` and KV-cache use before lowering `WORKERS`.
+
 Every update saves `recovery.pt` and a deployable `last.pt` **before validation**.
 `best.pt` is selected only after successful validation. The recovery file is
 trusted local state (including optimizer/RNG); never load untrusted PyTorch files.

@@ -140,6 +140,17 @@ Exit code 4 means the pilot's improvement guard failed **after training**:
 checkpoints and validation results still exist. A trained pilot demonstrates the
 pipeline; it does not automatically establish superiority over baselines.
 
+Hub account lookup is not a training prerequisite. If Hub authentication is
+unavailable, choose local artifacts explicitly (no token prompt or Hub upload):
+
+```bash
+NOESIS_UPLOAD=0 RUN_DIR=results/alfworld_14b_actions_v1 WORKERS=12 scripts/training.sh --stage pilot
+```
+
+This disables implicit Hugging Face authentication for public model/tokenizer
+loading and keeps checkpoints/results locally. Upload them separately once
+credentials are repaired; a completed stage marker does not trigger a later upload.
+
 | Split | ALFWorld dir | Use |
 |---|---|---|
 | `train` | `json_2.1.1/train` | training + reward calibration |

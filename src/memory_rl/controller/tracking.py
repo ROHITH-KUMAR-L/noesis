@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import os
@@ -64,7 +65,11 @@ def render_final_plots(summary_path: str | Path, output_dir: str | Path) -> list
     fig, axis = plt.subplots(figsize=(7, 4.5))
     for row in rows:
         axis.scatter(row["real_cost_mean"], row["success_mean"], label=str(row["method"]))
-    axis.set(xlabel="Mean real cost (USD)", ylabel="Success rate", title="Noesis ALFWorld results")
+    axis.set(
+        xlabel="Mean modeled cost (see run cost interpretation)",
+        ylabel="Success rate",
+        title="Noesis ALFWorld results",
+    )
     axis.legend(loc="best")
     fig.tight_layout()
     paths = [out / "success_vs_cost.png", out / "success_vs_cost.svg"]
@@ -103,8 +108,39 @@ def push_run(
     for name in upload_manifest(out)["paths"]:
         api.upload_file(
             path_or_fileobj=str(out / name),
-            path_in_repo=name,
+            path_in_repo=f"runs/{out.parent.parent.name}/{out.name}/{name}",
             repo_id=repo_id,
             commit_message=f"upload {name}",
         )
     return f"https://huggingface.co/{repo_id}"
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Upload an existing local run. This never loads a model or retrains."""
+    parser = argparse.ArgumentParser(description="Upload controller run artifacts")
+    parser.add_argument("--run", required=True, help="finished run directory")
+    parser.add_argument("--repo", default="rohithkumarl/noesis")
+    parser.add_argument("--private", action="store_true")
+    parser.add_argument("--token", help="defaults to HF_TOKEN")
+    args = parser.parse_args(argv)
+
+    out = Path(args.run)
+    history = out / "history.json"
+    if not history.is_file():
+        raise SystemExit(f"cannot upload {out}: history.json is missing")
+    token = args.token or os.environ.get("HF_TOKEN")
+    if not token:
+        raise SystemExit(
+            "HF_TOKEN is not set; export a write token or pass --token "
+            "(a token is not printed or stored)"
+        )
+    meta = json.loads(history.read_text(encoding="utf-8")).get("meta", {})
+    url = push_run(
+        out, repo_id=args.repo, meta=meta, private=args.private, token=token,
+    )
+    print(url)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

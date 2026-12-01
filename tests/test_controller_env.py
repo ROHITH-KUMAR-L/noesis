@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from typing import Any, cast
 
 import numpy as np
@@ -24,9 +23,8 @@ from memory_rl.cost import CacheAwareCostMeter, get_profile
 from memory_rl.envs.agent_loop import AgentEpisode, InvalidDecisionError, LoopConfig
 from memory_rl.envs.base import TerminalReason
 from memory_rl.envs.policy_api import AlwaysKeepPolicy, ControllerState, Decision
-from memory_rl.envs.toy import KeyHuntEnv, generate_task
-from memory_rl.llm import ScriptedKeyHuntLLM
 from memory_rl.memory import MemoryType, OperationKind, TestTokenizer
+from tests.fakes import ContractEnv, FixtureLLM
 
 PROFILE = get_profile("anthropic-sonnet-5-5")
 TOKENIZER = TestTokenizer()
@@ -35,7 +33,7 @@ CONFIG = LoopConfig(context_limit_tokens=100_000)
 
 def factory(task_id: str, seed: int) -> AgentEpisode:
     return AgentEpisode(
-        KeyHuntEnv(), task_id, seed=seed, llm=ScriptedKeyHuntLLM(),
+        ContractEnv(), task_id, seed=seed, llm=FixtureLLM(),
         meter=CacheAwareCostMeter(PROFILE), tokenizer=TOKENIZER, profile=PROFILE, config=CONFIG,
     )  # fmt: skip
 
@@ -69,7 +67,7 @@ class PruneOldestAssistantEachTurn:
 
 def test_observation_shapes_are_fixed_and_finite() -> None:
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
-    obs: Observation | None = cenv.reset("keyhunt-train-0003", 0)
+    obs: Observation | None = cenv.reset("train/fixture-3", 0)
     rng = np.random.default_rng(0)
     while obs is not None:
         assert obs.items.shape == (MAX_ITEMS, ITEM_FEATURES)
@@ -87,20 +85,18 @@ def test_feature_names_carry_no_simulator_labels() -> None:
 
 
 def test_observation_independent_of_gold_labels() -> None:
-    """Changing the gold keys (not visible yet) leaves the first observation unchanged."""
-    env = KeyHuntEnv()
+    """Simulator-private state never becomes a feature."""
+    env = ContractEnv()
     ep = AgentEpisode(
-        env, "keyhunt-valid-0002", seed=0, llm=ScriptedKeyHuntLLM(),
+        env, "valid/fixture-2", seed=0, llm=FixtureLLM(),
         meter=CacheAwareCostMeter(PROFILE), tokenizer=TOKENIZER, profile=PROFILE, config=CONFIG,
     )  # fmt: skip
     state = ep.begin()
     base = build_observation(state)
-    task = env.task
-    env._task = replace(task, keys=tuple("K-0000" for _ in task.keys))  # tamper with gold
+    env.private_gold = {"required_fact_ids": ["SECRET"], "success": True}
     again = build_observation(ep.state())
     assert np.array_equal(base.items, again.items)
     assert np.array_equal(base.global_features, again.global_features)
-    assert generate_task("keyhunt-valid-0002").keys == task.keys
 
 
 # --- masks and decisions ----------------------------------------------------------
@@ -108,7 +104,7 @@ def test_observation_independent_of_gold_labels() -> None:
 
 def test_masks_exclude_pruned_newest_and_protected() -> None:
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
-    obs: Observation | None = cenv.reset("keyhunt-train-0004", 0)
+    obs: Observation | None = cenv.reset("train/fixture-4", 0)
     obs, *_ = cenv.step(0, np.zeros(MAX_ITEMS, dtype=int))
     obs, *_ = cenv.step(0, np.zeros(MAX_ITEMS, dtype=int))
     assert obs is not None
@@ -125,7 +121,7 @@ def test_masks_exclude_pruned_newest_and_protected() -> None:
 
 def test_masked_action_raises() -> None:
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
-    obs: Observation | None = cenv.reset("keyhunt-train-0005", 0)
+    obs: Observation | None = cenv.reset("train/fixture-5", 0)
     for _ in range(2):
         obs, *_ = cenv.step(0, np.zeros(MAX_ITEMS, dtype=int))
     assert obs is not None
@@ -150,7 +146,7 @@ def test_masked_action_raises() -> None:
 
 def test_reward_terms_sum_to_return_and_terminal_has_task_reward() -> None:
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01, lam=2.0))
-    obs: Observation | None = cenv.reset("keyhunt-train-0006", 0)
+    obs: Observation | None = cenv.reset("train/fixture-6", 0)
     total, info = 0.0, cast(dict[str, Any], {})
     while obs is not None:
         obs, reward, done, info = cenv.step(0, np.zeros(MAX_ITEMS, dtype=int))
@@ -167,13 +163,13 @@ def test_reward_terms_sum_to_return_and_terminal_has_task_reward() -> None:
 def test_overflow_penalty_is_logged_separately() -> None:
     def tight(task_id: str, seed: int) -> AgentEpisode:
         return AgentEpisode(
-            KeyHuntEnv(), task_id, seed=seed, llm=ScriptedKeyHuntLLM(),
+            ContractEnv(), task_id, seed=seed, llm=FixtureLLM(),
             meter=CacheAwareCostMeter(PROFILE), tokenizer=TOKENIZER, profile=PROFILE,
             config=LoopConfig(context_limit_tokens=2500),
         )  # fmt: skip
 
     cenv = ControllerEnv(tight, RewardConfig("cache", z=0.01, overflow_penalty=0.5))
-    obs: Observation | None = cenv.reset("keyhunt-train-0001", 0)
+    obs: Observation | None = cenv.reset("train/fixture-1", 0)
     info: dict[str, object] = {}
     while obs is not None:
         obs, _, _, info = cenv.step(0, np.zeros(MAX_ITEMS, dtype=int))
@@ -191,9 +187,9 @@ def test_reward_config_validation() -> None:
 
 
 def test_always_keep_equals_full_history_cost_and_calibration() -> None:
-    ids = list(KeyHuntEnv().task_ids("train"))[:4]
+    ids = list(ContractEnv().task_ids("train"))[:4]
     z = calibrate_z(
-        KeyHuntEnv(), llm=ScriptedKeyHuntLLM(), tokenizer=TOKENIZER, profile=PROFILE,
+        ContractEnv(), llm=FixtureLLM(), tokenizer=TOKENIZER, profile=PROFILE,
         variant="cache", task_ids=ids, loop_config=CONFIG,
     )  # fmt: skip
     manual = [run_policy(AlwaysKeepPolicy(), t).record(method="fh")["total_cost"] for t in ids]
@@ -203,7 +199,7 @@ def test_always_keep_equals_full_history_cost_and_calibration() -> None:
 def test_h2_mechanism_trimming_costs_more_dollars_but_fewer_tokens() -> None:
     """Prune-one-item-every-turn: fewer prompt tokens, higher cache-adjusted bill."""
     worse = 0
-    for task_id in list(KeyHuntEnv().task_ids("valid"))[:20]:
+    for task_id in list(ContractEnv().task_ids("valid"))[:20]:
         keep = run_policy(AlwaysKeepPolicy(), task_id).record(method="fh")
         trim = run_policy(PruneOldestAssistantEachTurn(), task_id).record(method="trim")
         assert trim["success"] and keep["success"]
@@ -218,7 +214,7 @@ def test_h2_mechanism_trimming_costs_more_dollars_but_fewer_tokens() -> None:
 def test_exit_gate_1000_random_policy_episodes() -> None:
     rng = np.random.default_rng(1234)
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
-    train = list(KeyHuntEnv().task_ids("train"))
+    train = list(ContractEnv().task_ids("train"))
     reasons: dict[str, int] = {}
     for i in range(1000):
         task_id = train[i % len(train)]

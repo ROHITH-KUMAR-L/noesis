@@ -35,6 +35,7 @@ from typing import Any
 
 import yaml
 
+from memory_rl.cost.pricing import config_dir
 from memory_rl.envs.base import AgentObservation, SplitName
 
 SPLIT_TO_TRAIN_EVAL: dict[str, str] = {
@@ -48,9 +49,8 @@ SPLIT_TO_DATA_KEY: dict[str, str] = {
     "test": "eval_ood_data_path",
 }
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CONFIG = _REPO_ROOT / "configs" / "env" / "alfworld_upstream.yaml"
-DEFAULT_FEW_SHOT = _REPO_ROOT / "configs" / "prompts" / "alfworld_react.txt"
+DEFAULT_CONFIG = config_dir() / "env" / "alfworld_upstream.yaml"
+DEFAULT_FEW_SHOT = config_dir() / "prompts" / "alfworld_react.txt"
 
 SYSTEM_PROMPT = (
     "You are an agent in a text-based household. Each turn, reply with exactly one "
@@ -59,7 +59,9 @@ SYSTEM_PROMPT = (
     "and receptacle names from the observations. Useful commands: look; inventory; "
     "go to <receptacle>; open <receptacle>; take <object> from <receptacle>; "
     "put <object> in/on <receptacle>; heat/cool/clean <object> with <receptacle>. "
-    "Never invent objects. Keep going until the task is complete."
+    "Never invent objects. Each observation lists the currently available actions. "
+    "Copy exactly one of those commands after 'Action:'. Commands from older "
+    "observations may no longer be available. Keep going until the task is complete."
 )
 
 _TASK_RE = re.compile(r"Your task is to:\s*(.+?)(?:\n|$)", re.DOTALL)
@@ -70,6 +72,9 @@ _WELCOME_RE = re.compile(r"^-=\s*Welcome to TextWorld, ALFRED!\s*=-\s*\n?", re.M
 #: reuses it so 48 threads do not each walk the whole dataset.
 _INDEX_CACHE: dict[tuple[str, str, str], tuple[str, ...]] = {}
 _INDEX_LOCK = threading.Lock()
+# TextWorld/TatSu stores parser state globally, so its environment operations
+# are unsafe across episode threads even when each has an independent game.
+_TEXTWORLD_LOCK = threading.RLock()
 
 
 class AlfWorldError(RuntimeError):
@@ -234,14 +239,15 @@ class AlfWorldEnv:
         except KeyError as exc:
             raise KeyError(f"unknown ALFWorld task_id {task_id!r}") from exc
 
-        inner = self._worker(split)
-        inner.load(path)
-        text, _infos = inner.reset()
+        with _TEXTWORLD_LOCK:
+            inner = self._worker(split)
+            inner.load(path)
+            text, infos = inner.reset()
         observation, instruction = parse_observation(str(text))
         self._active = inner
         self._steps = 0
         self._done = False
-        return AgentObservation(text=observation, instruction=instruction)
+        return AgentObservation(text=_with_actions(observation, infos), instruction=instruction)
 
     def step(self, action_text: str) -> tuple[AgentObservation, float, bool, dict[str, Any]]:
         if self._active is None:
@@ -253,7 +259,27 @@ class AlfWorldEnv:
         info: dict[str, Any] = {"valid_action": action is not None}
         if action is None:
             action = ""
-        text, _score, done, infos = self._active.step(action)
+        with _TEXTWORLD_LOCK:
+            try:
+                text, _score, done, infos = self._active.step(action)
+            except Exception as exc:
+                # Upstream ALFWorld computes a diagnostic handcoded-expert action
+                # inside step() and can raise (e.g. IndexError from random.choice
+                # on an empty object list) for a valid game state. One such game
+                # must not abort a whole multi-update sweep. Record the failure
+                # honestly and end only this episode; the message stays local.
+                self._done = True
+                info.update({
+                    "won": False,
+                    "success": False,
+                    "admissible_commands": [],
+                    "env_error": type(exc).__name__,
+                })
+                note = (
+                    "The environment could not complete this command "
+                    f"({type(exc).__name__}); the episode has ended."
+                )
+                return AgentObservation(text=note), 0.0, True, info
         won = bool(infos.get("won", False))
         reward = 1.0 if won else 0.0
         info["won"] = won
@@ -262,7 +288,29 @@ class AlfWorldEnv:
         if done and not won and self._steps >= self.max_steps:
             info["step_limit"] = True
         self._done = bool(done)
-        return AgentObservation(text=str(text)), reward, bool(done), info
+        return AgentObservation(text=_with_actions(str(text), infos)), reward, bool(done), info
+
+    def close(self) -> None:
+        """Release TextWorld workers when a live episode finishes or is cancelled."""
+        with _TEXTWORLD_LOCK:
+            for worker in self._workers.values():
+                close = getattr(worker, "close", None)
+                if close is not None:
+                    close()
+            self._workers.clear()
+            self._active = None
+
+
+def _with_actions(text: str, infos: dict[str, Any]) -> str:
+    """Expose simulator-available commands, never expert plans or gold labels.
+
+    This is prompt assistance, not constrained decoding or silent action repair.
+    All memory methods use these same observations and pay their token cost.
+    """
+    commands = list(infos.get("admissible_commands") or [])
+    if not commands:
+        return text
+    return text + "\n\nAvailable actions (choose exactly one):\n" + "\n".join(commands)
 
 
 def parse_observation(text: str) -> tuple[str, str]:

@@ -1,170 +1,155 @@
-# Noesis: Cache-Aware RL Memory Controller for LLM Agents
+# Noesis
 
-Research prototype for our AIML EL project. A frozen LLM agent works in **ALFWorld** (core)
-and **WebShop** (stretch). Before every LLM call, a small **PPO** controller decides whether to edit the
-agent's history at all, and if so chooses **KEEP / COMPRESS / PRUNE** for each past step.
+**Cache-aware PPO memory management for a frozen LLM solving ALFWorld tasks.**
 
-The twist: the reward is **task success minus the real API cost after prompt-caching
-discounts**, not the raw token count. Pruning an old message breaks the cached prefix and
-re-bills everything after it, so *fewer tokens does not always mean a smaller bill*. An
-extension (stretch) adds **budget-constrained** control (PPO-Lagrangian, budget-conditioned policy).
+The trained MLP decides whether to edit memory, then chooses KEEP, COMPRESS or
+PRUNE for eligible history items. The frozen Qwen model reads the resulting
+prompt and chooses an ALFWorld action. Only the controller was trained here;
+Qwen is still required for live agent inference. No retraining is needed to
+demonstrate a saved controller.
 
-> **Status: Phases 0–6 done (140 tests pass, 1 skipped). Phase 8 (final evaluation) is next.**
-> PPO has only been trained on the toy KeyHunt env with a mock LLM, judged on the validation
-> split. No test-split, ALFWorld or real-LLM result exists, so all hypotheses (prd.md §4) are
-> untested. Nothing here may be reported as a measured result until it comes from a real run.
-> Details and next steps: [`state.md`](state.md).
+## Live demonstration
 
-| Document | Purpose |
-|---|---|
-| [`CLAUDE.md`](CLAUDE.md) | Agent guidance; authoritative on **scope, novelty claims and prior art** |
-| [`prd.md`](prd.md) | Requirements: problem, goals, hypotheses, metrics, **phases and work split** |
-| [`plan.md`](plan.md) | Implementation contract: invariants, interfaces, per-phase tests and exit gates |
-
-## Requirements
-
-- Python **3.11+**; use **3.11** to match CI. On 3.12+, uv resolves numpy ≥ 2.5, whose type
-  stubs make `mypy` (checking as 3.11) fail on `ndarray.max()`/`.min()`.
-- [`uv`](https://docs.astral.sh/uv/) for installs
-- Docker + `docker compose` (optional, for the image workflow)
-- Later phases: a GPU for the vLLM-served frozen LLM (see prd.md §9)
-
-Install into your virtualenv (editable, with dev tools):
+Run the application on the GPU VM that already contains the dataset, model
+cache, virtual environment, `.env`, and trained controller results.
 
 ```bash
-uv venv .venv --python 3.11      # or reuse an existing env
-uv pip install -e ".[dev,web]"
-uv pip install torch --index-url https://download.pytorch.org/whl/cpu   # [rl] extra, CPU
+cd ~/noesis
+scripts/serve.sh start
+scripts/serve.sh wait 1200
+scripts/demo.sh
 ```
 
-Without installing, prefix commands with `PYTHONPATH=src`.
-
-## Commands
-
-Run in this order; each exits nonzero on failure (CI does the same):
+The application binds only to `127.0.0.1:8080`. From your laptop, open a second
+terminal:
 
 ```bash
-python -m memory_rl.smoke     # smoke: installation is usable
-ruff check .                  # lint
-mypy                          # typecheck
-python -m pytest              # tests
+ssh -N -L 18080:127.0.0.1:8080 ubuntu@YOUR_VM_IP
 ```
 
-Entry points (see plan.md §11):
+Open **http://127.0.0.1:18080**. Use your SSH identity with `-i` if required.
+Keep that terminal open while demonstrating.
+
+### What the webpage does
+
+1. Select one ALFWorld **valid_seen** task and one trained PPO checkpoint.
+2. Press **Run live episode**. Browsing the page never generates inference.
+3. Watch the actual Qwen output and the actual ALFWorld observation appear
+   after each call. Select any completed turn to inspect its memory decisions.
+4. Inspect full serialized prompt tokens, protected/fixed tokens, memory
+   tokens, the application budget, simulated cache costs and provider-reported
+   usage separately.
+5. See the honest terminal outcome: solved, context overflow, step limit, or
+   error. There is no silent truncation, action repair, or substitute backend.
+
+Only one episode runs at a time to avoid resource contention. Stop takes effect
+after any in-flight inference call returns. Job snapshots are held in memory;
+the latest eight remain available until the server restarts. Full prompts and
+dataset observations are not written to git or uploaded by the application.
+
+### Balanced exploration (optional demonstration mode)
+
+The default **Trained controller** mode executes checkpoint decisions unchanged.
+The separate **Balanced exploration** option adds a labelled automatic rule:
+at >=80% of the full serialized prompt budget, choose the oldest eligible tool
+observation supporting both valid COMPRESS and PRUNE, then sample one operation
+with equal 50/50 probability. All other items are kept. Below the threshold, or
+when no such observation exists, use the trained recommendation unchanged.
+
+This does not retrain the model or turn random choices into learned behavior.
+Each turn shows the executed decision, its source, prompt fill, and the original
+trained recommendation. The episode seed and derived sampling seed are displayed
+and recorded. Identical states and seeds reproduce the draws; Qwen trajectories
+can still vary. Both operations and successful task completion are not guaranteed
+in any single run. These results use a separate method name and must not be
+reported as unchanged PPO benchmark results.
+
+### Configuration
+
+The existing `.env` is read by the model client. Never commit credentials.
+
+```dotenv
+NOESIS_LLM_BASE_URL=http://127.0.0.1:8001/v1
+NOESIS_LLM_MODEL=Qwen/Qwen2.5-14B-Instruct-AWQ
+NOESIS_LLM_API_KEY=local-noesis
+NOESIS_LLM_MAX_CALLS=200
+```
+
+Optional environment overrides:
+
+- `NOESIS_CHECKPOINTS`: directory containing `<run>/best.pt` and
+  `<run>/history.json`. Default: `results/alfworld_14b_actions_v1/sweep`.
+- `ALFWORLD_DATA`: installed dataset directory; otherwise the ALFWorld cache.
+- `NOESIS_VENV`: virtual environment path; default: `$HOME/.venvs/myenv`.
+- `NOESIS_WEB_PORT`: web port for `scripts/demo.sh`; default: `8080`.
+
+The live runner checks the checkpoint's environment, model, exact tokenizer
+revision, schema and saved loop configuration. It does not accept arbitrary
+paths from browser requests. The tokenizer must already be cached locally.
+Checkpoint selection is not retuned by the application, and the final test
+split is not exposed.
+
+### Measured limitations
+
+The completed sweep is preliminary: one seed, up to 10 updates per run, and
+30 validation tasks. Both selected λ=0.3 controllers recorded 73.3% success
+with **zero memory edits** in their best validation rows. This does not
+establish better memory management than full history.
+
+The web demonstration uses those actual policies unchanged. A run may succeed
+or fail; it is not a guaranteed-success animation. Costs under
+`local-vllm-illustrative` are **simulated normalized units**, not measured USD,
+GPU rental savings, or actual vLLM prefix-cache hits.
+
+## Training and evaluation
+
+Use the existing `myenv` environment for all Python operations:
 
 ```bash
-python -m memory_rl.cost.cache_sim --demo                                    # cost simulator demo
-python -m memory_rl.envs.agent_loop --env toy --llm mock                     # agent episodes
-python -m memory_rl.evaluation.run_eval --config configs/baselines.yaml      # baselines
-python -m memory_rl.controller.train --config configs/ppo.yaml               # PPO (needs torch)
-scripts/train_sweep.sh checkpoints                                           # 18 PPO runs
-
-# Train the controller against a real frozen LLM (any OpenAI-compatible endpoint,
-# configured in .env). --allow-paid is required because a real endpoint can bill.
-python -m memory_rl.controller.train --config configs/ppo.yaml --llm openai --allow-paid
-python -m memory_rl.web                    # demo UI on :8000; build first: cd web && npm i && npm run build
+~/.venvs/myenv/bin/python -m memory_rl.smoke
+~/.venvs/myenv/bin/python -m pytest
+~/.venvs/myenv/bin/python -m ruff check src tests
+~/.venvs/myenv/bin/python -m mypy
 ```
 
-### Training against a real LLM
-
-`--llm mock` (the default) is deterministic and needs no network. `--llm openai`
-uses `NOESIS_LLM_BASE_URL`, `NOESIS_LLM_API_KEY` and `NOESIS_LLM_MODEL` from `.env`
-(vLLM, Ollama, llama.cpp, OpenRouter, OpenAI, …) for **both** the calibration pass
-(which sets `Z`) and every training/validation episode. Two things to know:
-
-- `NOESIS_LLM_MAX_CALLS` is a hard per-process cap; raise it well above
-  `calibration_tasks + updates × episodes_per_update + validation` or training stops.
-- Set `tokenizer: hf:<served-model-id>` (aliases: `tiktoken:<encoding>`,
-  `test:char`) so token counts come from the served model's vocabulary and chat
-  template. The HF adapter verifies that per-message rendering is prefix-stable
-  and refuses to run otherwise.
-
-### ALFWorld on a GPU box
+Provisioning and resumable training remain separate from the web application:
 
 ```bash
-scripts/setup.sh        # venv + torch/vLLM/ALFWorld, data, weights, serve, health check
-scripts/training.sh     # gate -> pilot -> lambda sweep -> main -> final eval
+scripts/setup.sh
+scripts/training.sh --stage gate
+scripts/training.sh --stage sweep
 ```
 
-`setup.sh` installs text-only ALFWorld (no THOR/MaskRCNN), downloads the
-~2.1 GB splits, prefetches the HF tokenizer and weights, writes a mode-600
-`.env`, and starts one vLLM replica per GPU (`scripts/serve.sh`). The client
-spreads calls across replicas through `NOESIS_LLM_BASE_URLS`.
-
-`training.sh` enforces the plan gates, in order:
-
-1. **gate** — full-history success on 20 `valid_seen` tasks must reach 20%, or it
-   exits 3 and tells you to change models rather than train on an incompetent one.
-2. **pilot** — 10 updates; if train success does not move, it exits 4 before
-   spending GPU-days. It prints measured `s/update` and an extrapolated estimate.
-3. **sweep** — λ ∈ {0.3, 1, 3} × {cache, token}, one seed; λ picked on validation.
-4. **main** — best λ per variant × 3 seeds × 120 updates; best checkpoints
-   upload to the HF Hub (`<account>/noesis-ppo-alfworld-<variant>-s<seed>`).
-5. **final** — baselines and both controllers on all 134 `valid_unseen` tasks.
-   Run this once; it is the test split.
-
-Every run logs W&B metrics and records the model, tokenizer commit, git commit
-and seed in its checkpoint metadata.
-
-| Split | ALFWorld dir | Use |
-|---|---|---|
-| `train` | `json_2.1.1/train` | training + reward calibration |
-| `valid` | `json_2.1.1/valid_seen` | gates, λ sweep, checkpoint selection |
-| `test` | `json_2.1.1/valid_unseen` | one final evaluation only |
-
-## Phases
-
-| Phase | Name | Status |
-|---|---|---|
-| 0 | Setup (package, Docker, CI) | ✅ |
-| 1 | Memory engine + token accounting | ✅ |
-| 2 | Cache-aware cost model (pricing profiles, prefix-cache simulator) | ✅ |
-| 3 | Frozen-LLM agent harness (vLLM, mock LLM, toy env, ALFWorld; WebShop is stretch) | ◐ ALFWorld adapter + HF tokenizer implemented; not yet run on a GPU box |
-| 4 | Controller MDP + cache/token reward | ✅ |
-| 5 | Baselines (window, obs masking, LLMLingua, threshold compaction, CADOC-style, …) | ◐ LLMLingua not wired into `run_eval` |
-| 6 | PPO controller (cache-reward and token-reward variants) | ✅ toy env; parallel rollouts + W&B/HF upload added for ALFWorld |
-| 7 | Budget-constrained extension (PPO-Lagrangian, budget-conditioned), *stretch* | ☐ |
-| 8 | Final evaluation (success vs real-cost Pareto) | ⏭ runnable via `scripts/training.sh`; no ALFWorld numbers measured yet |
-| 9 | Ablations, novelty re-check, report | ☐ |
+Do not accidentally run `--stage all`: it includes the larger training stage
+and final evaluation. See `docs/training-reliability.md` for recovery, early
+stopping, inference timeouts and controller-only Hub upload procedures.
 
 ## Docker
 
-The image is intentionally minimal: `python:3.11-slim` plus a self-contained venv, built
-in a multi-stage Dockerfile. Heavy ML dependencies (torch, vLLM, environments) are not in
-the image.
+The image contains only the CPU controller runtime, ALFWorld/TextWorld adapter,
+HF tokenizer support, and built web interface. It does not serve or contain the
+frozen LLM, train anything, download benchmark data, or bundle checkpoints.
+
+On a Linux GPU host with the existing inference service, configure
+`ALFWORLD_DATA`, `NOESIS_CHECKPOINTS`, and `HF_HOME` as **absolute host paths**,
+then:
 
 ```bash
-docker compose build
-docker compose run --rm app                # smoke check inside the container
-docker compose run --rm app python -m ...  # any project command
+docker compose up --build
 ```
 
-- Named volumes persist `uv`, Hugging Face and Torch caches across rebuilds.
-- `./configs`, `./data` and `./results` are bind-mounted; raw benchmark data and secrets
-  are never copied into the image (see `.dockerignore`). `.env` is injected at run time
-  via `env_file`, and `host.docker.internal` is mapped so the container can reach a vLLM
-  server on the host (`NOESIS_LLM_BASE_URL=http://host.docker.internal:8001/v1`).
-- CI builds the image, runs its smoke check, and enforces a 400 MiB size budget.
+Compose uses host networking to reach the existing loopback model endpoint;
+the web application itself binds to loopback. Configs, controllers and dataset
+mounts are read-only; the HF cache is a separate mount. The native
+`scripts/demo.sh` path is recommended on the already-provisioned VM.
 
-## Layout
+## Testing policy
 
-```text
-pyproject.toml     packaging, ruff/mypy/pytest config
-src/memory_rl/     memory/, cost/, llm/, envs/, controller/, baselines/, evaluation/, web/
-                   (plan.md §5); environment/ + answering/ are the legacy DQN QA env (tests only)
-web/               React + Vite demo UI (FastAPI backend is src/memory_rl/web/)
-tests/             pytest suite; no test may be skipped to make a phase "pass"
-configs/           run configs and pricing profiles (YAML); edit these, not constants
-data/              raw/ is gitignored; never commit benchmark data
-results/           generated output, ignored except .gitkeep
-```
+Application code supports only ALFWorld and real OpenAI-compatible inference.
+Unit tests explicitly inject protocol doubles under `tests/` to test masks,
+accounting, errors and recovery without network calls; those doubles cannot be
+selected through any application configuration. Real dataset integration tests
+require ALFWorld assets and explicit opt-in.
 
-## Ground rules
-
-- Never present illustrative or placeholder numbers as measured results.
-- Simulator-only labels stay out of policy observations, features and prompts.
-- No silent prompt truncation; context overflow and over-budget are recorded failures.
-- Prices live only in pricing-profile configs with a source and date.
-- Tune on validation only; never on the test split.
-- No paid-API spending without explicit approval and a recorded cap.
-- Keep credentials, benchmark data, checkpoints, caches and local paths out of git.
+Keep secrets, raw datasets, generated results, caches, and checkpoints out of
+git. Research claims must match measurements; a negative result is valid.

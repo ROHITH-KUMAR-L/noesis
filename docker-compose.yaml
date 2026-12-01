@@ -1,22 +1,21 @@
-# CPU-only web-demo container.
+# ALFWorld app only. Model inference is an existing external service.
 name: noesis
-
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: noesis:0.1.0
-    command: ["python", "-m", "memory_rl.smoke"]
+    build: .
+    image: noesis:0.2.0
     init: true
     restart: "no"
-    ports:
-      - "127.0.0.1:8080:8080"
-    networks:
-      - noesis
+    # Linux: reach the existing loopback inference endpoint without exposing it.
+    network_mode: host
+    command: ["python", "-m", "memory_rl.web", "--host", "127.0.0.1", "--port", "8080"]
+    env_file: .env
+    environment:
+      ALFWORLD_DATA: /data/alfworld
+      NOESIS_CHECKPOINTS: /artifacts
+      HF_HOME: /cache/huggingface
     volumes:
       - ./configs:/app/configs:ro
-
-networks:
-  noesis:
-    driver: bridge
+      - ${ALFWORLD_DATA:?Set ALFWORLD_DATA to the installed dataset}:/data/alfworld:ro
+      - ${NOESIS_CHECKPOINTS:?Set NOESIS_CHECKPOINTS to ALFWorld controller runs}:/artifacts:ro
+      - ${HF_HOME:?Set HF_HOME to the cached Qwen tokenizer directory}:/cache/huggingface

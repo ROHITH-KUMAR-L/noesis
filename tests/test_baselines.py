@@ -20,12 +20,11 @@ from memory_rl.baselines.rules import PLACEHOLDER
 from memory_rl.cost import CacheAwareCostMeter, get_profile
 from memory_rl.envs.agent_loop import AgentEpisode, LoopConfig
 from memory_rl.envs.policy_api import ControllerState, Decision, MemoryPolicy
-from memory_rl.envs.toy import KeyHuntEnv
 from memory_rl.evaluation.metrics import aggregate, bootstrap_ci, paired_difference_ci
 from memory_rl.evaluation.records import read_jsonl, validate_record
 from memory_rl.evaluation.run_eval import main as eval_main
-from memory_rl.llm import ScriptedKeyHuntLLM
 from memory_rl.memory import MemoryType, OperationKind, TestTokenizer
+from tests.fakes import ContractEnv, FixtureLLM
 
 PROFILE = get_profile("anthropic-sonnet-5-5")
 TOKENIZER = TestTokenizer()
@@ -49,9 +48,9 @@ class Recorder:
         return decision
 
 
-def run(policy: MemoryPolicy, task_id: str = "keyhunt-valid-0001", limit: int = 100_000):
+def run(policy: MemoryPolicy, task_id: str = "valid/fixture-1", limit: int = 100_000):
     episode = AgentEpisode(
-        KeyHuntEnv(), task_id, seed=0, llm=ScriptedKeyHuntLLM(),
+        ContractEnv(), task_id, seed=0, llm=FixtureLLM(),
         meter=CacheAwareCostMeter(PROFILE), tokenizer=TOKENIZER, profile=PROFILE,
         compressor=getattr(policy, "compressor", None),
         config=LoopConfig(context_limit_tokens=limit),
@@ -145,7 +144,11 @@ def test_bootstrap_ci_brackets_mean() -> None:
     assert diff == 1.5 and dlo <= diff <= dhi
 
 
-def test_run_eval_writes_records_and_summary(tmp_path: Path) -> None:
+def test_run_eval_writes_records_and_summary(tmp_path: Path, monkeypatch) -> None:
+    from memory_rl.evaluation import run_eval
+    monkeypatch.setattr(run_eval, "build_env", lambda *a, **kw: ContractEnv())
+    monkeypatch.setattr(run_eval, "build_llm", lambda *a, **kw: FixtureLLM())
+    monkeypatch.setattr(run_eval, "build_tokenizer", lambda *a, **kw: TestTokenizer())
     out = tmp_path / "eval"
     args = ["--method", "obs_masking", "--knob", "1", "--tasks", "3", "--seeds", "0", "1",
             "--profiles", "openai-gpt-5-4", "--out", str(out)]  # fmt: skip

@@ -3,7 +3,7 @@
 # Override per run on the CLI (--lam/--seed/--variant/--tokenizer/--out).
 env: alfworld
 llm: openai             # the vLLM endpoint declared in .env; needs --allow-paid
-profile: anthropic-sonnet-5-5
+profile: local-vllm-illustrative
 variant: cache          # cache | token (the two compared controllers)
 lam: 1.0                # swept on VALID: 0.3, 1, 3
 seed: 0
@@ -11,8 +11,9 @@ updates: 120
 validate_every: 10
 valid_tasks: 30         # valid_seen sample for checkpoint selection
 calibration_tasks: 16   # full-history TRAIN tasks used to normalise the cost term (Z)
-tokenizer: hf:Qwen/Qwen2.5-7B-Instruct-AWQ   # must match the served model
+tokenizer: hf:Qwen/Qwen2.5-14B-Instruct-AWQ   # must match the served model
 workers: 12             # one vLLM server; it continuously batches these streams
+device: cuda            # actual controller device, not just a CUDA availability probe
 out: checkpoints
 keep_bias: 1.0
 no_edit_bias: 1.0

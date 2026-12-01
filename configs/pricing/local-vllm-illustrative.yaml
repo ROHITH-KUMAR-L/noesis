@@ -1,0 +1,18 @@
+# Normalized simulation weights, NOT Qwen pricing or a measured GPU bill.
+name: local-vllm-illustrative
+model: local-vllm
+input_per_mtok: 1.0
+output_per_mtok: 1.0
+cache_read_multiplier: 0.1
+cache_write_multiplier: 1.0
+min_cacheable_tokens: 0
+block_size: 16
+ttl_seconds: 3600
+mode: automatic
+source: "project-defined illustrative normalized cache weights; not provider prices"
+retrieved: "2026-12-01"
+illustrative: true
+notes: >-
+  Counterfactual cache-weighted cost only. Does not measure actual vLLM cache
+  hits, GPU time, electricity, rental fees, or money saved. Reward weights must
+  be selected on validation. Report real serving costs separately if measured.

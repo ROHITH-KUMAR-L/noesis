@@ -1,7 +1,7 @@
 """Controller reward (plan.md §6.7).
 
     r_t  = −λ · cost_t / Z            per LLM call
-    r_T += R_task                     terminal (KeyHunt: success ∈ {0, 1})
+    r_T += R_task                     terminal (ALFWorld: success ∈ {0, 1})
     r_T −= overflow_penalty           if the episode ended in context overflow
 
 ``cost_t`` is the cache-adjusted $ cost (``variant="cache"``) or the prompt-token

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import os
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -87,6 +88,12 @@ def run_policy_on_tasks(
             )  # fmt: skip
             episode.run(policy)
             record = episode.record(method=method, variant=variant, knob=str(knob))
+            print(
+                f"[episode {index + 1}/{len(plan)}] {method} "
+                f"success={episode.success} turns={len(episode.turns)} "
+                f"terminal={episode.terminal_reason}",
+                flush=True,
+            )
             out.append((index, record, episode))
         return out
 
@@ -118,8 +125,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--method", help="single method (overrides config methods)")
     parser.add_argument("--knob", type=float)
     parser.add_argument("--checkpoint", help="PPO checkpoint for --method ppo")
+    parser.add_argument(
+        "--edit-threshold", dest="edit_threshold", type=float, default=0.5,
+        help="greedy gate threshold: edit when p(EDIT) >= this value (default 0.5)",
+    )
     parser.add_argument("--env")
-    parser.add_argument("--llm", choices=["mock", "openai"])
+    parser.add_argument("--llm", choices=["openai"])
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--split", choices=["train", "valid", "test"])
     parser.add_argument("--profiles", nargs="+")
@@ -136,9 +147,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if split == "test" and not (args.allow_paid or cfg.get("confirm_test", False)):
         if not cfg.get("confirm_test"):
             print("note: running on the TEST split; this should happen once (plan.md §8)")
-    env_name = args.env or cfg.get("env", "toy")
+    env_name = args.env or cfg.get("env", "alfworld")
     env = build_env(env_name, **cfg.get("env_overrides", {}))
-    llm = build_llm(args.llm or cfg.get("llm", "mock"), allow_paid=args.allow_paid)
+    llm = build_llm(args.llm or cfg.get("llm", "openai"), allow_paid=args.allow_paid)
     profiles = args.profiles or cfg.get("profiles", ["anthropic-sonnet-5-5"])
     n_tasks = args.tasks or cfg.get("tasks", 60)
     seeds = args.seeds or cfg.get("seeds", [0, 1, 2])
@@ -153,7 +164,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         grid = {args.method: [args.knob] if args.knob is not None else None}
     else:
         grid = cfg.get("methods") or {m: None for m in BASELINES}
-    tokenizer = build_tokenizer(cfg.get("tokenizer", DEFAULT_TOKENIZER))
+    tokenizer_spec = cfg.get("tokenizer", DEFAULT_TOKENIZER)
+    if env_name == "alfworld" and (args.llm or cfg.get("llm")) == "openai":
+        served_model = os.environ.get("NOESIS_LLM_MODEL")
+        if served_model:
+            tokenizer_spec = f"hf:{served_model}"
+    tokenizer = build_tokenizer(tokenizer_spec)
 
     out_dir = Path(args.out or cfg.get("out", f"results/eval_{split}"))
     records_path = out_dir / "records.jsonl"
@@ -166,7 +182,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         profile = get_profile(profile_name)
         for method, knobs in grid.items():
             checkpoint = args.checkpoint or cfg.get("checkpoint")
-            make, knob_list = _policy_factory(method, knobs, checkpoint)
+            make, knob_list = _policy_factory(
+                method, knobs, checkpoint, args.edit_threshold
+            )
             for knob in knob_list:
                 records, _ = run_policy_on_tasks(
                     functools.partial(make, knob),
@@ -197,10 +215,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             "measured on the configured env/LLM; see env/llm/tokenizer fields"
         ),
         "rows": rows,
+        "cost_interpretation": {
+            name: (
+                "illustrative simulated cost units; not measured USD or actual vLLM cache hits"
+                if get_profile(name).illustrative
+                else "provider-profile counterfactual cost; not a measured invoice"
+            )
+            for name in profiles
+        },
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
     if split == "test":
         render_final_plots(out_dir / "summary.json", out_dir / "plots")
+    if any(get_profile(name).illustrative for name in profiles):
+        print(
+            "COST WARNING: the legacy '$' table header below is NOT a measured dollar bill. "
+            "local-vllm-illustrative uses simulated normalized cache weights.",
+            flush=True,
+        )
     print(format_table(rows))
     print(f"wrote {records_path} and {out_dir / 'summary.json'}")
     return 0
@@ -213,14 +245,18 @@ def _variant(method: str) -> str:
 
 
 def _policy_factory(
-    method: str, knobs: Sequence[Any] | None, checkpoint: str | None
+    method: str, knobs: Sequence[Any] | None, checkpoint: str | None,
+    edit_threshold: float = 0.5,
 ) -> tuple[Callable[[Any], MemoryPolicy], list[Any]]:
     if method.startswith("ppo"):
         from memory_rl.controller.policy import load_policy
 
         if not checkpoint:
             raise SystemExit("--method ppo needs --checkpoint")
-        return (lambda _knob: load_policy(checkpoint)), [Path(checkpoint).stem]
+        return (
+            lambda _knob: load_policy(checkpoint, edit_threshold=edit_threshold),
+            [f"{Path(checkpoint).stem}@t{edit_threshold:g}"],
+        )
     if method not in BASELINES:
         raise SystemExit(f"unknown method {method!r}")
     default_grid: list[Any] = list(BASELINES[method][1]) or [None]

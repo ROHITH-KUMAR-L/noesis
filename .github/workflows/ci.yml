@@ -32,7 +32,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,artifacts,web,hf]" httpx httpx2
 
       - name: Ruff
         run: python -m ruff check src tests
@@ -70,10 +70,19 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Image smoke test
-        run: docker run --rm noesis:ci python -m memory_rl.smoke
+        run: |
+          docker run -d --name noesis-ci -p 127.0.0.1:8080:8080 noesis:ci
+          for i in $(seq 1 40); do
+            sleep 1
+            if curl -sf http://127.0.0.1:8080/api/health > /dev/null; then break; fi
+          done
+          curl -sf http://127.0.0.1:8080/api/health
+          docker rm -f noesis-ci
+          docker run --rm noesis:ci python -m memory_rl.smoke
 
-      - name: Enforce image size budget (400 MiB)
+      - name: Enforce image size budget (2 GiB)
         run: |
           size=$(docker image inspect noesis:ci --format '{{.Size}}')
           echo "image size: $((size / 1024 / 1024)) MiB"
-          test "$size" -lt 419430400
+          # CPU controller + TextWorld + HF tokenizer; no LLM weights.
+          test "$size" -lt 2147483648

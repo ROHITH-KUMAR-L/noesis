@@ -16,7 +16,9 @@ Decoding is temperature 0. Paid calls require an explicit opt-in by the caller
 from __future__ import annotations
 
 import json
+import math
 import os
+import random
 import threading
 import time
 import urllib.error
@@ -72,14 +74,42 @@ def load_dotenv(path: str | Path = DEFAULT_DOTENV) -> dict[str, str]:
     return values
 
 
+def _positive_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise LLMError(f"{name} must be a positive number, got {raw!r}") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise LLMError(f"{name} must be a finite positive number, got {raw!r}")
+    return value
+
+
+def _nonnegative_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise LLMError(f"{name} must be a nonnegative integer, got {raw!r}") from exc
+    if value < 0:
+        raise LLMError(f"{name} must be a nonnegative integer, got {raw!r}")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class LLMConfig:
     base_url: str
     api_key: str
     model: str
     max_calls: int = 200
-    timeout_s: float = 60.0
-    max_retries: int = 2
+    #: One local vLLM engine serves several rollout workers, so a request can
+    #: queue behind long prefills. 60 s was too tight for a 12-worker batch.
+    timeout_s: float = 180.0
+    max_retries: int = 3
     #: Further endpoints (vLLM replicas) used round-robin for load spreading.
     extra_base_urls: tuple[str, ...] = ()
 
@@ -106,11 +136,15 @@ class LLMConfig:
             for url in os.environ.get("NOESIS_LLM_BASE_URLS", "").split(",")
             if url.strip()
         )
+        timeout_s = _positive_float("NOESIS_LLM_TIMEOUT_S", 180.0)
+        max_retries = _nonnegative_int("NOESIS_LLM_MAX_RETRIES", 3)
         return cls(
             base_url=base_url,
             api_key=os.environ["NOESIS_LLM_API_KEY"],
             model=os.environ["NOESIS_LLM_MODEL"],
             max_calls=int(os.environ.get("NOESIS_LLM_MAX_CALLS", "200")),
+            timeout_s=timeout_s,
+            max_retries=max_retries,
             extra_base_urls=tuple(url for url in extra if url != base_url),
         )
 
@@ -158,7 +192,8 @@ class OpenAICompatibleBackend:
         }
         body = json.dumps(payload).encode("utf-8")
         last_error: Exception | None = None
-        for attempt in range(self.config.max_retries + 1):
+        attempts = self.config.max_retries + 1
+        for attempt in range(attempts):
             base_url, _call = self._take_call()
             request = urllib.request.Request(
                 f"{base_url}/chat/completions",
@@ -181,11 +216,16 @@ class OpenAICompatibleBackend:
                 if exc.code < 500 and exc.code != 429:
                     detail = exc.read().decode("utf-8", "replace")[:500]
                     raise LLMError(f"LLM request failed with HTTP {exc.code}: {detail}") from exc
-            except (urllib.error.URLError, TimeoutError) as exc:
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
                 last_error = exc
-            if attempt < self.config.max_retries:
-                time.sleep(2**attempt)
-        raise LLMError(f"LLM request failed after retries: {last_error}")
+            if attempt + 1 < attempts:
+                # Jitter avoids all workers retrying in lockstep and re-queueing
+                # the same burst against an already busy engine.
+                time.sleep(min(30.0, float(2**attempt)) + random.random())
+        raise LLMError(
+            f"LLM request failed after {attempts} attempts: "
+            f"{type(last_error).__name__}: {last_error}"
+        )
 
     @staticmethod
     def _parse(body: dict[str, Any], latency: float) -> LLMResponse:

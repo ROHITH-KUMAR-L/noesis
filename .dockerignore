@@ -27,3 +27,7 @@ jarvislabs.pub
 *.pem
 *.key
 logs
+
+# The UI is built inside the image from source.
+web/node_modules
+web/dist

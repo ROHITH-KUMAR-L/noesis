@@ -32,16 +32,15 @@ from memory_rl.controller.ppo import (  # noqa: E402
 from memory_rl.controller.reward import RewardConfig  # noqa: E402
 from memory_rl.cost import CacheAwareCostMeter, get_profile  # noqa: E402
 from memory_rl.envs.agent_loop import AgentEpisode, LoopConfig  # noqa: E402
-from memory_rl.envs.toy import KeyHuntEnv  # noqa: E402
-from memory_rl.llm import ScriptedKeyHuntLLM  # noqa: E402
 from memory_rl.memory import TestTokenizer  # noqa: E402
+from tests.fakes import ContractEnv, FixtureLLM  # noqa: E402
 
 PROFILE = get_profile("anthropic-sonnet-5-5")
 
 
 def factory(task_id: str, seed: int) -> AgentEpisode:
     return AgentEpisode(
-        KeyHuntEnv(), task_id, seed=seed, llm=ScriptedKeyHuntLLM(),
+        ContractEnv(), task_id, seed=seed, llm=FixtureLLM(),
         meter=CacheAwareCostMeter(PROFILE), tokenizer=TestTokenizer(), profile=PROFILE,
         config=LoopConfig(context_limit_tokens=20_000),
     )  # fmt: skip
@@ -49,7 +48,7 @@ def factory(task_id: str, seed: int) -> AgentEpisode:
 
 def mid_episode_obs(turns: int = 4) -> Observation:
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
-    obs = cenv.reset("keyhunt-train-0002", 0)
+    obs = cenv.reset("train/fixture-2", 0)
     for _ in range(turns):
         nxt, *_ = cenv.step(0, np.zeros(MAX_ITEMS, dtype=int))
         assert nxt is not None
@@ -87,7 +86,7 @@ def test_masked_actions_have_zero_probability_and_are_never_sampled() -> None:
 
 def test_gate_edit_masked_without_candidates() -> None:
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
-    first = cenv.reset("keyhunt-train-0002", 0)
+    first = cenv.reset("train/fixture-2", 0)
     assert not first.candidate.any()
     logits = ControllerNet()(ObsBatch.from_observations([first])).gate_logits
     assert float(torch.softmax(logits, -1)[0, 1]) == 0.0
@@ -150,7 +149,7 @@ def _short_run(seed: int) -> list[float]:
     opt = torch.optim.Adam(net.parameters(), lr=3e-4)
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
     config = PPOConfig(episodes_per_update=2, epochs=1, minibatch_size=16)
-    ids = list(KeyHuntEnv().task_ids("train"))[:5]
+    ids = list(ContractEnv().task_ids("train"))[:5]
     out = []
     for _ in range(2):
         rollout = collect(cenv, net, ids, rng=rng, generator=gen, episodes=2)
@@ -169,7 +168,7 @@ def test_parallel_collect_matches_sequential_rollout() -> None:
     torch.set_num_threads(1)
     torch.manual_seed(0)
     net = ControllerNet()
-    ids = list(KeyHuntEnv().task_ids("train"))[:5]
+    ids = list(ContractEnv().task_ids("train"))[:5]
     reward = RewardConfig("cache", z=0.01)
     sequential = collect(
         [ControllerEnv(factory, reward)],
@@ -198,7 +197,7 @@ def test_parallel_collect_matches_sequential_rollout() -> None:
 def test_trained_policy_runs_as_memory_policy(tmp_path: Path) -> None:
     path = tmp_path / "p.pt"
     save_checkpoint(path, ControllerNet(), {"variant": "token"})
-    episode = factory("keyhunt-valid-0000", 0).run(load_policy(path))
+    episode = factory("valid/fixture-0", 0).run(load_policy(path))
     record = episode.record(method="ppo_token")
     assert record["terminal_reason"] in {"success", "step_limit", "context_overflow", "env_done"}
 
@@ -214,19 +213,19 @@ def test_train_openai_requires_explicit_opt_in() -> None:
 
 
 def test_train_records_the_frozen_llm_in_metadata(tmp_path: Path) -> None:
-    # A short mock run must record the backend it actually used, so a checkpoint
-    # can never be mistaken for a real-LLM or ALFWorld result.
+    # Injected unit responses must be recorded as such, never as real inference.
     import json
 
     from memory_rl.controller.train import TrainConfig, train
 
     torch.set_num_threads(1)
     cfg = TrainConfig(
-        llm="mock", updates=1, validate_every=1, valid_tasks=1,
+        llm="unit-test",
+        updates=1, validate_every=1, valid_tasks=1,
         calibration_tasks=1, out=str(tmp_path),
     )  # fmt: skip
     ppo = PPOConfig(episodes_per_update=1, epochs=1, minibatch_size=8)
     best = train(cfg, ppo, log=lambda *_: None)
     meta = json.loads((best.parent / "history.json").read_text())
-    assert meta["meta"]["llm"] == "mock:scripted-keyhunt-v1"
-    assert meta["meta"]["env"] == "toy"
+    assert meta["meta"]["llm"] == "unit-test-response-fixture"
+    assert meta["meta"]["env"] == "alfworld"

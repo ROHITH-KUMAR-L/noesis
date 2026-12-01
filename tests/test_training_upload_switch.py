@@ -7,9 +7,7 @@ import subprocess
 from pathlib import Path
 
 
-def test_no_upload_reaches_training_even_when_hub_authentication_is_broken(
-    tmp_path: Path,
-) -> None:
+def fake_repo(tmp_path: Path, *, gate_passed: bool) -> tuple[Path, Path, Path, dict[str, str]]:
     root = tmp_path / "repo"
     scripts = root / "scripts"
     scripts.mkdir(parents=True)
@@ -21,7 +19,8 @@ def test_no_upload_reaches_training_even_when_hub_authentication_is_broken(
     )
     run = root / "results" / "run"
     (run / "stages").mkdir(parents=True)
-    (run / "stages" / "gate.complete").touch()
+    if gate_passed:
+        (run / "stages" / "gate.complete").touch()
     bin_dir = tmp_path / "venv" / "bin"
     bin_dir.mkdir(parents=True)
     python = bin_dir / "python"
@@ -48,6 +47,13 @@ def test_no_upload_reaches_training_even_when_hub_authentication_is_broken(
         "RUN_DIR": str(run),
         "TEST_TRAIN_ARGS": str(invocation),
     }
+    return root, script, invocation, env
+
+
+def test_no_upload_reaches_training_even_when_hub_authentication_is_broken(
+    tmp_path: Path,
+) -> None:
+    root, script, invocation, env = fake_repo(tmp_path, gate_passed=True)
     result = subprocess.run(
         ["bash", str(script), "--stage", "pilot"],
         cwd=root, env=env, capture_output=True, text=True, timeout=15,
@@ -56,4 +62,19 @@ def test_no_upload_reaches_training_even_when_hub_authentication_is_broken(
     args = invocation.read_text().splitlines()
     assert args[args.index("--hf-repo") + 1] == ""
     assert "--resume" in args
-    assert not (run / "stages" / "pilot.complete").exists()
+    assert not (root / "results" / "run" / "stages" / "pilot.complete").exists()
+
+
+def test_sweep_invocation_uses_short_budget_and_patience(tmp_path: Path) -> None:
+    root, script, invocation, env = fake_repo(tmp_path, gate_passed=True)
+    result = subprocess.run(
+        ["bash", str(script), "--stage", "sweep"],
+        cwd=root, env=env, capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 19, result.stdout + result.stderr
+    args = invocation.read_text().splitlines()
+    assert args[args.index("--updates") + 1] == "10"
+    assert args[args.index("--validate-every") + 1] == "2"
+    assert args[args.index("--patience") + 1] == "3"
+    assert "--resume" in args
+    assert args[args.index("--variant") + 1] in ("cache", "token")

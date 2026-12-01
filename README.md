@@ -98,9 +98,21 @@ this device is recorded in checkpoints.
    exits 3 and tells you to change models rather than train on an incompetent one.
 2. **pilot** — 10 updates; if train success does not move, it exits 4 before
    spending GPU-days. It prints measured `s/update` and an extrapolated estimate.
-3. **sweep** — λ ∈ {0.3, 1, 3} × {cache, token}, one seed; λ picked on validation.
-4. **main** — best λ per variant × 3 seeds × 120 updates; controller checkpoints
-   upload to public HF repository `rohithkumarl/noesis` in run-specific folders.
+3. **sweep** — λ ∈ {0.3, 1, 3} × {cache, token}, one seed, 10 updates each;
+   validation every 2 updates with patience 3; λ picked on validation. A run with
+   no validation-objective improvement for 3 checks stops early, saving the
+   remaining rollout budget.
+4. **main** — best λ per variant × 3 seeds × 120 updates; early stopping is off
+   by default (`MAIN_PATIENCE=0`). Controller checkpoints upload to public HF
+   repository `rohithkumarl/noesis` in run-specific folders.
+
+```bash
+SWEEP_UPDATES=10 scripts/training.sh --stage sweep
+```
+
+Both limits are overridable: `SWEEP_UPDATES`, `SWEEP_VALIDATE_EVERY`,
+`SWEEP_PATIENCE`, `MAIN_PATIENCE`. Early stopping is judged only on the fixed
+validation tasks, never on the noisier sampled training episodes.
 5. **final** — baselines and both controllers on all 134 `valid_unseen` tasks.
    Run this once; it is the test split.
 
@@ -150,6 +162,17 @@ NOESIS_UPLOAD=0 RUN_DIR=results/alfworld_14b_actions_v1 WORKERS=12 scripts/train
 This disables implicit Hugging Face authentication for public model/tokenizer
 loading and keeps checkpoints/results locally. Upload them separately once
 credentials are repaired; a completed stage marker does not trigger a later upload.
+
+Upload an existing run without retraining or reloading the model:
+
+```bash
+HF_TOKEN=hf_... ~/.venvs/myenv/bin/python -m memory_rl.controller.tracking \
+  --run results/alfworld_14b_actions_v1/pilot/ppo_cache_lam1_local-vllm-illustrative_s0_pilot \
+  --repo rohithkumarl/noesis
+```
+
+Only controller artifacts (`best.pt`, `last.pt`, `history.json`, `metrics.csv`)
+are pushed; the frozen LLM never is.
 
 | Split | ALFWorld dir | Use |
 |---|---|---|

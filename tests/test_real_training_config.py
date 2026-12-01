@@ -42,6 +42,23 @@ def test_training_script_requires_cuda_and_resumable_stage_markers() -> None:
     assert "--llm mock" not in script
 
 
+def test_sweep_defaults_to_ten_updates_with_early_stopping() -> None:
+    script = _read("scripts/training.sh")
+
+    assert 'SWEEP_UPDATES="${SWEEP_UPDATES:-10}"' in script
+    assert 'SWEEP_VALIDATE_EVERY="${SWEEP_VALIDATE_EVERY:-2}"' in script
+    assert 'SWEEP_PATIENCE="${SWEEP_PATIENCE:-3}"' in script
+    assert '--validate-every "$SWEEP_VALIDATE_EVERY"' in script
+    assert '--patience "$SWEEP_PATIENCE"' in script
+
+
+def test_main_training_keeps_early_stopping_off_by_default() -> None:
+    script = _read("scripts/training.sh")
+
+    assert 'MAIN_PATIENCE="${MAIN_PATIENCE:-0}"' in script
+    assert '--patience "$MAIN_PATIENCE"' in script
+
+
 def test_service_restart_uses_the_model_configured_for_the_answerer() -> None:
     script = _read("scripts/serve.sh")
     assignment = next(line for line in script.splitlines() if line.startswith("MODEL="))

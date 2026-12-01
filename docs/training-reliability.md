@@ -66,6 +66,28 @@ Prowl graph checks were unavailable because the checkout has no Prowl index.
 The serving script also now takes its default model from `NOESIS_LLM_MODEL`:
 an automatic restart does not silently revert the configured 14B model to 7B.
 
+## Early stopping and sweep budget
+
+The sweep now defaults to 10 updates per run (60 across six runs), validation
+every 2 updates, and patience 3. Patience counts **consecutive validations
+without a higher fixed-validation objective**; training-episode success is not
+used because it samples different tasks each update. Reaching the limit marks
+the last history row with `early_stop: true`, emits an `early_stop` event, and
+saves the stopped state in `recovery.pt`. Resuming an early-stopped run does
+not collect more rollouts; it reuses the saved controller and retries only
+exports/uploads. Runs written before this feature resume with patience 0 until
+their next validation. `patience` is excluded from the resume identity because
+it changes no optimizer step; changing the stopping rule cannot corrupt weights.
+
+Uploads are a separate, retraining-free step:
+
+```bash
+python -m memory_rl.controller.tracking --run <finished-run-dir> --repo rohithkumarl/noesis
+```
+
+It needs `HF_TOKEN` (or `--token`) and refuses a directory without
+`history.json`. Only the controller-artifact allowlist is uploaded.
+
 Local verification in the configured `myenv`: 196 tests passed, one optional
 LLMLingua test skipped; an existing tensor-to-scalar warning remains in an older
 test. Ruff, mypy (72 files), shell syntax, and Compose validation passed. The

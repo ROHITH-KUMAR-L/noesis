@@ -7,14 +7,16 @@
 # Stages (plan.md §7 Phase 8):
 #   gate   full-history competence on 20 valid_seen tasks; stop below 20%
 #   pilot  10 updates to prove the reward actually moves the policy
-#   sweep  lambda in {0.3,1,3} x {cache,token}, one seed
+#   sweep  lambda in {0.3,1,3} x {cache,token}, one seed, 10 updates each,
+#          validated every 2 updates, stopping after 3 non-improving checks
 #   main   best lambda x {cache,token} x 3 seeds x 120 updates
 #   final  baselines + both controllers on 134 valid_unseen tasks (run once)
 #
 # Secrets: HF_TOKEN is read with `read -s` when absent and
 # only exported. Nothing secret is written to a tracked file.
 #
-# Tunables (env): MAIN_UPDATES, SWEEP_UPDATES, MAIN_SEEDS, WORKERS, GATE_TASKS,
+# Tunables (env): MAIN_UPDATES, SWEEP_UPDATES, SWEEP_VALIDATE_EVERY,
+#   SWEEP_PATIENCE, MAIN_PATIENCE, MAIN_SEEDS, WORKERS, GATE_TASKS,
 #   GATE_THRESHOLD, ALLOW_NO_IMPROVEMENT=1, NOESIS_SKIP_SERVE=1, HF_REPO_PREFIX.
 set -euo pipefail
 export PYTHONUNBUFFERED=1
@@ -31,7 +33,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --stage) [ $# -ge 2 ] || { echo "error: --stage needs a value" >&2; exit 2; }
       STAGE="$2"; shift 2 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -40,7 +42,10 @@ case "$STAGE" in gate|pilot|sweep|main|final|all) ;; *)
 esac
 
 MAIN_UPDATES="${MAIN_UPDATES:-120}"
-SWEEP_UPDATES="${SWEEP_UPDATES:-20}"
+SWEEP_UPDATES="${SWEEP_UPDATES:-10}"
+SWEEP_VALIDATE_EVERY="${SWEEP_VALIDATE_EVERY:-2}"
+SWEEP_PATIENCE="${SWEEP_PATIENCE:-3}"
+MAIN_PATIENCE="${MAIN_PATIENCE:-0}"
 MAIN_SEEDS="${MAIN_SEEDS:-3}"
 WORKERS="${WORKERS:-12}"
 GATE_TASKS="${GATE_TASKS:-20}"
@@ -114,9 +119,11 @@ log "run configuration"
   "$PY" -c 'import torch,sys; print("torch", torch.__version__, "cuda", torch.cuda.is_available(), "gpus", torch.cuda.device_count())'
 } | tee "$RUN_DIR/config.txt"
 
-train_run() { # variant lam seed updates outdir tag upload
+train_run() { # variant lam seed updates outdir tag upload [extra training flags...]
   local variant="$1" lam="$2" seed="$3" updates="$4" outdir="$5" tag="$6"
   local upload="${7:-0}"
+  shift 7
+  local -a extra_args=("$@")
   local -a upload_args=()
   if [ "$upload" = "1" ] && [ "$UPLOAD" = "1" ]; then
     upload_args=(--hf-repo "$HF_REPO" --hf-public)
@@ -128,6 +135,7 @@ train_run() { # variant lam seed updates outdir tag upload
     --variant "$variant" --lam "$lam" --seed "$seed" --updates "$updates" \
     --workers "$WORKERS" --out "$outdir" --tag "$tag" --resume \
     --tokenizer "hf:${NOESIS_LLM_MODEL:?serving model missing from .env}" \
+    "${extra_args[@]}" \
     "${upload_args[@]}" \
     2>&1 | tee -a "$RUN_DIR/logs/train_${variant}_lam${lam}_s${seed}${tag}.log"
 }
@@ -235,10 +243,11 @@ PY
 
 # --- sweep + main ------------------------------------------------------------
 run_sweep() {
-  log "SWEEP: lambda {0.3,1,3} x {cache,token} x 1 seed ($SWEEP_UPDATES updates)"
+  log "SWEEP: lambda {0.3,1,3} x {cache,token} x 1 seed ($SWEEP_UPDATES updates, validate every $SWEEP_VALIDATE_EVERY, patience $SWEEP_PATIENCE)"
   for variant in cache token; do
     for lam in 0.3 1 3; do
-      train_run "$variant" "$lam" 0 "$SWEEP_UPDATES" "$RUN_DIR/sweep" "_sweep"
+      train_run "$variant" "$lam" 0 "$SWEEP_UPDATES" "$RUN_DIR/sweep" "_sweep" 0 \
+        --validate-every "$SWEEP_VALIDATE_EVERY" --patience "$SWEEP_PATIENCE"
     done
   done
   "$PY" - "$RUN_DIR/sweep" "$RUN_DIR/best_lam.json" <<'PY'
@@ -264,7 +273,8 @@ run_main() {
     lam="$("$PY" -c "import json;print(json.load(open('$RUN_DIR/best_lam.json'))['$variant']['lam'])")"
     local seed=0
     while [ "$seed" -lt "$MAIN_SEEDS" ]; do
-      train_run "$variant" "$lam" "$seed" "$MAIN_UPDATES" "$RUN_DIR/main" "_main" 1
+      train_run "$variant" "$lam" "$seed" "$MAIN_UPDATES" "$RUN_DIR/main" "_main" 1 \
+        --patience "$MAIN_PATIENCE"
       seed=$((seed + 1))
     done
   done

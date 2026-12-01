@@ -75,6 +75,9 @@ class TrainConfig:
     keep_bias: float = 3.0
     no_edit_bias: float = 1.0
     tag: str = ""
+    #: Consecutive validations without objective improvement before stopping.
+    #: Zero disables early stopping; the run always executes every update.
+    patience: int = 0
     #: Independent episode workers (each owns its env). LLM calls are I/O bound,
     #: so this is the main throughput knob when serving the model locally.
     workers: int = 1
@@ -132,6 +135,8 @@ def train(
         value = getattr(config, field)
         if type(value) is not int or value < 1:
             raise ValueError(f"{field} must be a positive integer")
+    if type(config.patience) is not int or config.patience < 0:
+        raise ValueError("patience must be a nonnegative integer")
     for field in ("lam", "keep_bias", "no_edit_bias"):
         if not np.isfinite(getattr(config, field)):
             raise ValueError(f"{field} must be finite")
@@ -216,8 +221,11 @@ def _train(
     # Only inference-available content enters this identity. Paths and Hub
     # credentials do not. Changing model, prompt, reward or PPO settings refuses resume.
     signature = config_hash({
+        # `patience` only decides when to stop; it does not change any optimizer
+        # step, so it stays out of the identity and older recoveries still resume.
         "train": {k: v for k, v in asdict(config).items()
-                  if k not in ("out", "resume", "workers", "hf_repo", "hf_private")},
+                  if k not in ("out", "resume", "workers", "hf_repo", "hf_private",
+                               "patience")},
         "ppo": ppo.to_dict(), "loop": loop.to_dict(), "profile": profile.to_dict(),
         "tokenizer": tokenizer.name, "llm": llm.name, "device": str(device),
         "system": env.system_prompt(), "few_shot": env.few_shot(),
@@ -282,6 +290,8 @@ def _train(
         "tokenizer_version": getattr(tokenizer, "version", "unknown"),
         "workers": workers,
         "device": str(device),
+        "patience": config.patience,
+        "validate_every": config.validate_every,
         "torch_version": torch.__version__,
         "numpy_version": np.__version__,
         "max_items": MAX_ITEMS,
@@ -300,6 +310,8 @@ def _train(
 
     completed = 0
     pending = False
+    stale = 0
+    stopped = False
     elapsed_before = 0.0
     if previous:
         net.load_state_dict(previous["network"])
@@ -316,6 +328,10 @@ def _train(
         best = previous["best"]
         completed = previous["update"]
         pending = previous["pending_validation"]
+        # Older recoveries predate early stopping and resume with it disabled
+        # until the next validation decides otherwise.
+        stale = int(previous.get("stale", 0))
+        stopped = bool(previous.get("stopped", False))
         elapsed_before = previous["elapsed_s"]
     started = time.monotonic()
 
@@ -329,7 +345,7 @@ def _train(
             "torch_rng": torch.get_rng_state(),
             "cuda_rng": torch.cuda.get_rng_state_all() if device.type == "cuda" else [],
             "meta": meta, "history": history, "best": best, "update": completed,
-            "pending_validation": pending,
+            "pending_validation": pending, "stale": stale, "stopped": stopped,
             "elapsed_s": elapsed_before + time.monotonic() - started,
         })
         save_checkpoint(out_dir / "last.pt", net, {**meta, "update": completed})
@@ -339,7 +355,7 @@ def _train(
                       file="recovery.pt")
 
     def validate() -> None:
-        nonlocal best, pending
+        nonlocal best, pending, stale, stopped
         progress.emit("validation", update=completed, episodes=len(valid_ids))
         val = evaluate_policy(
             PPOMemoryPolicy(net, name=run_name), factories("valid")[0], valid_ids, reward,
@@ -349,7 +365,18 @@ def _train(
         history[-1].update({f"valid_{k}": v for k, v in val.items()})
         if val["objective"] > best:
             best = val["objective"]
+            stale = 0
             save_checkpoint(best_path, net, {**meta, "update": completed, "valid": val})
+        else:
+            stale += 1
+        history[-1]["stale_validations"] = stale
+        if config.patience and stale >= config.patience and completed < config.updates:
+            stopped = True
+            history[-1]["early_stop"] = True
+            progress.emit(
+                "early_stop", update=completed, patience=config.patience,
+                stale_validations=stale,
+            )
         pending = False
         history[-1]["elapsed_s"] = elapsed_before + time.monotonic() - started
         persist()
@@ -359,7 +386,10 @@ def _train(
     persist()
     if pending:
         validate()
-    for step in range(completed + 1, config.updates + 1):
+    # A saved early stop is final: resuming only retries uploads/exports instead
+    # of spending more GPU time on a flat validation curve.
+    steps = () if stopped else range(completed + 1, config.updates + 1)
+    for step in steps:
         update_started = time.monotonic()
         progress.emit("rollout", update=step, updates=config.updates,
                       episodes=ppo.episodes_per_update, device=str(device))
@@ -389,11 +419,14 @@ def _train(
         persist()
         if pending:
             validate()
+        if stopped:
+            break
     if config.hf_repo:
         progress.emit("upload", repo=config.hf_repo)
         url = push_run(out_dir, repo_id=config.hf_repo, meta=meta, private=config.hf_private)
         progress.emit("upload", url=url)
-    progress.emit("complete", update=completed, checkpoint=str(best_path))
+    progress.emit("complete", update=completed, checkpoint=str(best_path),
+                  early_stop=stopped)
     return best_path
 
 
@@ -411,6 +444,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--calibration-tasks", dest="calibration_tasks", type=int)
     parser.add_argument("--valid-tasks", dest="valid_tasks", type=int)
     parser.add_argument("--validate-every", dest="validate_every", type=int)
+    parser.add_argument(
+        "--patience", type=int,
+        help="stop after N validations without objective improvement (0 disables)",
+    )
     parser.add_argument("--tokenizer")
     parser.add_argument("--workers", type=int)
     parser.add_argument("--out")
@@ -432,8 +469,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     train_cfg = {k: v for k, v in cfg.items() if k in TrainConfig.__dataclass_fields__}
     cli_overrides = (
         "env", "llm", "variant", "lam", "seed", "updates", "profile",
-        "calibration_tasks", "valid_tasks", "validate_every", "tokenizer", "workers",
-        "out", "keep_bias", "tag", "hf_repo", "hf_private", "resume", "device",
+        "calibration_tasks", "valid_tasks", "validate_every", "patience", "tokenizer",
+        "workers", "out", "keep_bias", "tag", "hf_repo", "hf_private", "resume", "device",
     )  # fmt: skip
     for key in cli_overrides:
         value = getattr(args, key)
@@ -447,6 +484,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             valid_tasks=2,
             calibration_tasks=2,
             workers=1,
+            patience=0,
             hf_repo="",
         )
         ppo_cfg = PPOConfig(episodes_per_update=2, epochs=1, minibatch_size=16)

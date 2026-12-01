@@ -36,7 +36,7 @@ from memory_rl.envs.agent_loop import build_env, build_llm, build_loop_config
 from memory_rl.evaluation.metrics import aggregate, pareto_front, ranking_agreement
 from memory_rl.evaluation.records import git_commit, write_jsonl
 from memory_rl.evaluation.run_eval import DEFAULT_TOKENIZER, _policy_factory, run_policy_on_tasks
-from memory_rl.memory import TiktokenTokenizer
+from memory_rl.memory import build_tokenizer
 
 #: Cache-model fields a variant may override. Prices are deliberately excluded.
 OVERRIDABLE = (
@@ -158,7 +158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     loop_config = build_loop_config(env_name, **cfg.get("loop", {}))
     task_ids = list(env.task_ids(split))[: args.tasks or cfg.get("tasks", 20)]
     seeds = args.seeds or cfg.get("seeds", [0, 1, 2])
-    tokenizer = TiktokenTokenizer(cfg.get("tokenizer", DEFAULT_TOKENIZER))
+    tokenizer = build_tokenizer(cfg.get("tokenizer", DEFAULT_TOKENIZER))
     out_dir = Path(args.out or cfg.get("out", "results/robustness"))
     records_path = out_dir / "records.jsonl"
     if records_path.exists() and not args.overwrite:

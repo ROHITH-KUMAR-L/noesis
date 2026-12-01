@@ -21,13 +21,13 @@ def test_real_training_configs_use_openai_and_the_awq_tokenizer() -> None:
 
     for config in (ppo, evaluation):
         assert config["llm"] == "openai"
-        assert config["tokenizer"] == "hf:Qwen/Qwen2.5-7B-Instruct-AWQ"
+        assert config["tokenizer"] == "hf:Qwen/Qwen2.5-14B-Instruct-AWQ"
 
 
 def test_serve_script_runs_exactly_one_awq_vllm_process() -> None:
     script = _read("scripts/serve.sh")
 
-    assert "Qwen/Qwen2.5-7B-Instruct-AWQ" in script
+    assert "Qwen/Qwen2.5-14B-Instruct-AWQ" in script
     assert "CUDA_VISIBLE_DEVICES=0" in script
     assert "for gpu in $(gpu_ids)" not in script
     assert "NOESIS_VLLM_MAX_SEQS:-12" in script

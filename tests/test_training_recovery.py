@@ -20,6 +20,7 @@ from memory_rl.controller.ppo import PPOConfig  # noqa: E402
 
 def config(out: Path, **kwargs: Any) -> training.TrainConfig:
     return training.TrainConfig(
+        llm="unit-test",
         updates=2, validate_every=1, valid_tasks=2, calibration_tasks=2,
         tokenizer="tiktoken:o200k_base", out=str(out), workers=2, **kwargs,
     )  # fmt: skip
@@ -131,9 +132,9 @@ def test_invalid_ppo_fails_before_environment_creation(
 def test_unsupported_episode_capacity_fails_before_calibration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from memory_rl.envs.toy import KeyHuntEnv
+    from tests.fakes import ContractEnv
 
-    env = KeyHuntEnv()
+    env = ContractEnv()
     env.max_steps = 65
     monkeypatch.setattr(training, "build_env", lambda *_: env)
     with pytest.raises(ValueError, match="capacity"):

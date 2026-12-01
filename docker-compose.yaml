@@ -1,31 +1,21 @@
-# CPU-only web demo. Training and the frozen-LLM service are intentionally not
-# part of this file: they run on the remote host via scripts/training.sh.
+# ALFWorld app only. Model inference is an existing external service.
 name: noesis
-
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: noesis:0.1.0
-    command: ["python", "-m", "memory_rl.web", "--host", "0.0.0.0", "--port", "8080"]
+    build: .
+    image: noesis:0.2.0
     init: true
     restart: "no"
-    ports:
-      - "127.0.0.1:8080:8080"
-    networks:
-      - noesis
-    # Read-only configuration. The demo policies and summary are baked into the
-    # image (demo/), so no host artifacts are required to run it.
+    # Linux: reach the existing loopback inference endpoint without exposing it.
+    network_mode: host
+    command: ["python", "-m", "memory_rl.web", "--host", "127.0.0.1", "--port", "8080"]
+    env_file: .env
+    environment:
+      ALFWORLD_DATA: /data/alfworld
+      NOESIS_CHECKPOINTS: /artifacts
+      HF_HOME: /cache/huggingface
     volumes:
       - ./configs:/app/configs:ro
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/meta', timeout=3)"]
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
-
-networks:
-  noesis:
-    driver: bridge
+      - ${ALFWORLD_DATA:?Set ALFWORLD_DATA to the installed dataset}:/data/alfworld:ro
+      - ${NOESIS_CHECKPOINTS:?Set NOESIS_CHECKPOINTS to ALFWorld controller runs}:/artifacts:ro
+      - ${HF_HOME:?Set HF_HOME to the cached Qwen tokenizer directory}:/cache/huggingface

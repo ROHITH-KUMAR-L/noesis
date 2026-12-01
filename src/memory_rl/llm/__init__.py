@@ -9,7 +9,6 @@ from memory_rl.llm.backend import (
     OpenAICompatibleBackend,
     load_dotenv,
 )
-from memory_rl.llm.mock import ScriptedKeyHuntLLM
 
 __all__ = [
     "LLMBackend",
@@ -18,6 +17,5 @@ __all__ = [
     "LLMError",
     "LLMResponse",
     "OpenAICompatibleBackend",
-    "ScriptedKeyHuntLLM",
     "load_dotenv",
 ]

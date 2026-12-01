@@ -5,7 +5,7 @@
 #   scripts/setup.sh --no-serve           # install + data only
 #   scripts/setup.sh --no-serve --no-install
 #
-# Target box: one 24 GB GPU (Qwen2.5-7B-Instruct-AWQ fits with room for the
+# Target box: one 24 GB GPU (Qwen2.5-14B-Instruct-AWQ fits with room for the
 # vLLM KV cache and the small CUDA PPO controller). Everything here is
 # idempotent: re-running is safe and skips work that
 # is already done.
@@ -26,7 +26,7 @@ cd "$ROOT"
 
 VENV="${NOESIS_VENV:-$HOME/.venvs/myenv}"
 DATA_DIR="${NOESIS_DATA_DIR:-$HOME/.cache/alfworld}"
-MODEL="${NOESIS_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}"
+MODEL="${NOESIS_MODEL:-Qwen/Qwen2.5-14B-Instruct-AWQ}"
 BASE_PORT="${NOESIS_VLLM_PORT:-8001}"
 DO_INSTALL=1
 DO_DATA=1
@@ -37,7 +37,7 @@ usage() {
 usage: scripts/setup.sh [options]
   --venv PATH        virtualenv directory (default $HOME/.venvs/myenv)
   --data-dir PATH    ALFWorld data directory (default ~/.cache/alfworld)
-  --model ID         Hugging Face model id (default Qwen/Qwen2.5-7B-Instruct-AWQ)
+  --model ID         Hugging Face model id (default Qwen/Qwen2.5-14B-Instruct-AWQ)
   --no-install       skip pip install (assume the venv is ready)
   --no-data          skip the ALFWorld download
   --no-serve         do not start vLLM

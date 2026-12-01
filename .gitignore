@@ -40,12 +40,6 @@ data/raw/
 *.pt
 *.pth
 *.ckpt
-# Exception: the tiny toy controllers and summary that make the web demo work
-# from a fresh clone. These are mock-LLM artifacts, not the frozen LLM.
-!demo/checkpoints/
-!demo/checkpoints/**
-!demo/results/
-!demo/results/**
 
 # --- Run artifacts ------------------------------------------------------------
 logs/

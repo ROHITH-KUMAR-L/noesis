@@ -11,7 +11,7 @@ updates: 120
 validate_every: 10
 valid_tasks: 30         # valid_seen sample for checkpoint selection
 calibration_tasks: 16   # full-history TRAIN tasks used to normalise the cost term (Z)
-tokenizer: hf:Qwen/Qwen2.5-7B-Instruct-AWQ   # must match the served model
+tokenizer: hf:Qwen/Qwen2.5-14B-Instruct-AWQ   # must match the served model
 workers: 12             # one vLLM server; it continuously batches these streams
 device: cuda            # actual controller device, not just a CUDA availability probe
 out: checkpoints

@@ -1,16 +1,14 @@
 """Train the PPO memory controller (plan.md §7 Phase 6).
 
-    python -m memory_rl.controller.train --config configs/ppo.yaml --variant cache --seed 0
-    python -m memory_rl.controller.train --smoke
+    python -m memory_rl.controller.train --config configs/ppo_alfworld.yaml --allow-paid
 
 Training uses TRAIN tasks only; checkpoint selection uses deterministic (argmax)
 evaluation on VALID tasks, scored by the variant's own training objective. The
 test split is never touched here.
 
-The frozen LLM is selected with ``--llm``: ``mock`` (default, deterministic, no
-network) or ``openai`` (any OpenAI-compatible ``/chat/completions`` endpoint,
-configured through ``.env``; requires ``--allow-paid`` because a real endpoint can
-spend money). The same backend is used for calibration and for every episode, so
+The frozen LLM uses an OpenAI-compatible ``/chat/completions`` endpoint,
+configured through ``.env``; it requires ``--allow-paid`` because a real endpoint can
+spend money. The same backend is used for calibration and for every episode, so
 ``Z`` and the trajectory costs come from one consistent LLM.
 """
 
@@ -60,9 +58,9 @@ from memory_rl.memory import build_tokenizer
 
 @dataclass(frozen=True, slots=True)
 class TrainConfig:
-    env: str = "toy"
-    llm: str = "mock"  # "mock" | "openai" (any OpenAI-compatible endpoint via .env)
-    profile: str = "anthropic-sonnet-5-5"
+    env: str = "alfworld"
+    llm: str = "openai"
+    profile: str = "local-vllm-illustrative"
     variant: str = "cache"
     lam: float = 1.0
     seed: int = 0
@@ -70,7 +68,7 @@ class TrainConfig:
     validate_every: int = 10
     valid_tasks: int = 30
     calibration_tasks: int = CALIBRATION_TASKS
-    tokenizer: str = "tiktoken:o200k_base"
+    tokenizer: str = "hf:Qwen/Qwen2.5-14B-Instruct-AWQ"
     out: str = "checkpoints"
     keep_bias: float = 3.0
     no_edit_bias: float = 1.0
@@ -287,6 +285,7 @@ def _train(
         "lam": config.lam,
         "z": z,
         "profile": config.profile,
+        "profile_config": profile.to_dict(),
         "seed": config.seed,
         "env": config.env,
         "llm": llm.name,
@@ -438,7 +437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Train the PPO memory controller")
     parser.add_argument("--config")
     parser.add_argument("--env")
-    parser.add_argument("--llm", choices=["mock", "openai"])
+    parser.add_argument("--llm", choices=["openai"])
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--variant", choices=["cache", "token"])
     parser.add_argument("--lam", type=float)

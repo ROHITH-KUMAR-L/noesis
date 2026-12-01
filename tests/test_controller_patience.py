@@ -18,6 +18,7 @@ from memory_rl.controller.ppo import PPOConfig  # noqa: E402
 
 def config(out: Path, **kwargs: Any) -> training.TrainConfig:
     defaults: dict[str, Any] = dict(
+        llm="unit-test",
         updates=2, validate_every=1, valid_tasks=2, calibration_tasks=2,
         tokenizer="tiktoken:o200k_base", out=str(out), workers=2,
     )

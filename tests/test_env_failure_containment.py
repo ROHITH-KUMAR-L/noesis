@@ -11,8 +11,8 @@ from memory_rl.envs.agent_loop import AgentEpisode, LoopConfig
 from memory_rl.envs.alfworld import AlfWorldEnv
 from memory_rl.envs.base import AgentObservation, TerminalReason
 from memory_rl.envs.policy_api import AlwaysKeepPolicy
-from memory_rl.llm import ScriptedKeyHuntLLM
 from memory_rl.memory import TestTokenizer
+from tests.fakes import FixtureLLM
 
 PROFILE = get_profile("anthropic-sonnet-5-5")
 
@@ -70,7 +70,7 @@ class BrokenEnv:
 
 def test_episode_records_env_error_as_fatal_error_not_success() -> None:
     episode = AgentEpisode(
-        BrokenEnv(), "broken/task", seed=0, llm=ScriptedKeyHuntLLM(),
+        BrokenEnv(), "broken/task", seed=0, llm=FixtureLLM(),
         meter=CacheAwareCostMeter(PROFILE), tokenizer=TestTokenizer(), profile=PROFILE,
         config=LoopConfig(context_limit_tokens=100_000),
     )

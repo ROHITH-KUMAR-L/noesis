@@ -54,7 +54,6 @@ from memory_rl.memory import (
     MemoryStore,
     MemoryType,
     OperationKind,
-    TiktokenTokenizer,
     valid_actions,
 )
 from memory_rl.memory.compressors import LineTruncationCompressor
@@ -80,7 +79,7 @@ class LoopConfig:
 
 @dataclass(slots=True)
 class TurnTrace:
-    """Full per-turn detail for inspection and the demo UI (toy data only)."""
+    """Per-turn inspection held in memory; never persisted as benchmark raw data."""
 
     turn: int
     edit: bool
@@ -531,10 +530,6 @@ def build_meter(variant: str, profile: PricingProfile) -> CostMeter:
 
 
 def build_llm(kind: str, *, allow_paid: bool) -> LLMBackend:
-    if kind == "mock":
-        from memory_rl.llm.mock import ScriptedKeyHuntLLM
-
-        return ScriptedKeyHuntLLM()
     if kind == "openai":
         if not allow_paid:
             raise SystemExit("--llm openai may spend money; re-run with --allow-paid")
@@ -558,17 +553,12 @@ def load_env_settings(name: str) -> dict[str, Any]:
 
 
 def build_env(name: str, **overrides: Any) -> AgentEnv:
-    if name == "toy":
-        from memory_rl.envs.toy import KeyHuntEnv
-
-        kwargs = {**load_env_settings(name)["env"], **overrides}
-        return KeyHuntEnv(**kwargs)
     if name == "alfworld":
         from memory_rl.envs.alfworld import AlfWorldEnv
 
         kwargs = {**load_env_settings(name)["env"], **overrides}
         return AlfWorldEnv(**kwargs)
-    raise SystemExit(f"unknown --env {name!r}; expected 'toy' or 'alfworld'")
+    raise SystemExit(f"unknown --env {name!r}; only 'alfworld' is supported")
 
 
 def build_loop_config(name: str, **overrides: Any) -> LoopConfig:
@@ -577,21 +567,24 @@ def build_loop_config(name: str, **overrides: Any) -> LoopConfig:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run agent episodes with a memory policy")
-    parser.add_argument("--env", default="toy")
-    parser.add_argument("--llm", default="mock", choices=["mock", "openai"])
+    parser.add_argument("--env", default="alfworld", choices=["alfworld"])
+    parser.add_argument("--llm", default="openai", choices=["openai"])
     parser.add_argument("--allow-paid", action="store_true")
-    parser.add_argument("--profile", default="anthropic-sonnet-5-5")
+    parser.add_argument("--profile", default="local-vllm-illustrative")
     parser.add_argument("--split", default="valid", choices=["train", "valid", "test"])
     parser.add_argument("--episodes", type=int, default=3)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--smoke", action="store_true", help="one short episode")
     args = parser.parse_args(argv)
 
+    llm = build_llm(args.llm, allow_paid=args.allow_paid)
     env = build_env(args.env)
     loop_config = build_loop_config(args.env)
-    llm = build_llm(args.llm, allow_paid=args.allow_paid)
     profile = get_profile(args.profile)
-    tokenizer = TiktokenTokenizer("o200k_base")
+    from memory_rl.llm.backend import LLMConfig
+    from memory_rl.llm.hf_tokenizer import HFTokenizer
+
+    tokenizer = HFTokenizer(LLMConfig.from_env().model)
     episodes = 1 if args.smoke else args.episodes
     for task_id in list(env.task_ids(args.split))[:episodes]:
         episode = AgentEpisode(

@@ -1,0 +1,236 @@
+"""Live ALFWorld execution; no alternative agent or environment is available."""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import asdict, replace
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+from memory_rl.cost import CacheAwareCostMeter, get_profile
+from memory_rl.cost.pricing import PricingProfile, config_dir, profile_from_mapping
+from memory_rl.envs.agent_loop import AgentEpisode, LoopConfig, build_env
+from memory_rl.envs.policy_api import ControllerState
+from memory_rl.llm.backend import LLMConfig, OpenAICompatibleBackend
+from memory_rl.llm.hf_tokenizer import HFTokenizer
+
+LOG = logging.getLogger(__name__)
+
+
+class LiveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str = Field(min_length=1, max_length=256)
+    checkpoint: str = Field(min_length=1, max_length=160)
+    seed: int = Field(default=0, ge=0, le=2147483647)
+
+
+def checkpoint_catalog(root: Path) -> dict[str, dict[str, Any]]:
+    """Only explicitly ALFWorld-trained, locally configured artifacts."""
+    found = {}
+    for path in sorted(root.glob("*/best.pt")):
+        history_path = path.parent / "history.json"
+        if not history_path.is_file():
+            continue
+        history = json.loads(history_path.read_text(encoding="utf-8"))
+        meta = history.get("meta", {})
+        if meta.get("env") == "alfworld":
+            found[path.parent.name] = {"path": path, "meta": meta, "history": history}
+    return found
+
+
+def validate_identity(meta: dict[str, Any], model: str, tokenizer: str) -> None:
+    if meta.get("env") != "alfworld":
+        raise ValueError("checkpoint environment must be alfworld")
+    if meta.get("llm") != f"openai-compatible:{model}":
+        raise ValueError("served model differs from the checkpoint training model")
+    if meta.get("tokenizer") != tokenizer:
+        raise ValueError("tokenizer identity/revision differs from the training checkpoint")
+    if not isinstance(meta.get("loop"), dict):
+        raise ValueError("checkpoint lacks training loop configuration")
+
+
+def validate_local_endpoint(config: LLMConfig) -> None:
+    for url in config.urls:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or parsed.hostname not in (
+            "127.0.0.1", "localhost", "::1",
+        ):
+            raise ValueError("live demo requires a loopback Qwen endpoint; paid endpoints disabled")
+
+
+def validate_profile(meta: dict[str, Any], profile: PricingProfile) -> None:
+    snapshot = meta.get("profile_config")
+    if snapshot is None:
+        protocol = yaml.safe_load(
+            (config_dir() / "live_training_profile.yaml").read_text(encoding="utf-8")
+        )
+        if meta.get("git_commit") not in protocol["training_commits"]:
+            raise ValueError("training pricing snapshot unavailable for this checkpoint")
+        snapshot = protocol["profile"]
+        if meta.get("profile") != snapshot["name"]:
+            raise ValueError("training pricing profile does not match the pinned protocol")
+    if profile_from_mapping(snapshot).to_dict() != profile.to_dict():
+        raise ValueError("configured pricing differs from the checkpoint training snapshot")
+
+
+class JobStore:
+    """One active job; bounded snapshots, no prompt persistence, no shared env."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._jobs: dict[str, dict[str, Any]] = {}
+        self._threads: dict[str, threading.Thread] = {}
+        self._cancels: dict[str, threading.Event] = {}
+
+    def start(self, execute: Callable[..., dict[str, Any]]) -> str:
+        with self._lock:
+            if any(job["status"] == "running" for job in self._jobs.values()):
+                raise RuntimeError("an episode is already running; stop it or wait")
+            while len(self._jobs) >= 8:
+                oldest = next(iter(self._jobs))
+                self._jobs.pop(oldest)
+                self._threads.pop(oldest, None)
+                self._cancels.pop(oldest, None)
+            key = uuid.uuid4().hex
+            cancelled = threading.Event()
+            self._cancels[key] = cancelled
+            self._jobs[key] = {
+                "id": key, "status": "running", "turns": [], "record": None,
+                "error": None, "phase": "loading",
+            }
+
+            def publish(data: dict[str, Any]) -> None:
+                with self._lock:
+                    self._jobs[key].update(copy.deepcopy(data))
+
+            def worker() -> None:
+                try:
+                    result = execute(publish, cancelled)
+                    publish(result)
+                    publish({"status": "cancelled" if cancelled.is_set() else "complete"})
+                except Exception as exc:
+                    LOG.exception("ALFWorld live episode %s failed", key)
+                    publish({
+                        "status": "error", "phase": "failed",
+                        "error": f"{type(exc).__name__}: episode failed. "
+                        "Check the model service, dataset and server log; no fallback was used.",
+                    })
+
+            thread = threading.Thread(target=worker, name=f"alfworld-{key[:8]}", daemon=True)
+            self._threads[key] = thread
+            thread.start()
+            return key
+
+    def get(self, key: str) -> dict[str, Any]:
+        with self._lock:
+            return copy.deepcopy(self._jobs[key])
+
+    def cancel(self, key: str) -> None:
+        with self._lock:
+            self._cancels[key].set()
+
+    def wait(self, key: str, timeout: float) -> None:
+        self._threads[key].join(timeout)
+
+
+def task_catalog() -> dict[str, str]:
+    """Opaque IDs keep game filenames and simulator labels out of UI requests."""
+    env = build_env("alfworld")
+    return {f"valid-{i:04d}": task for i, task in enumerate(env.task_ids("valid"))}
+
+
+def run_episode(
+    request: LiveRequest,
+    artifact: dict[str, Any],
+    task_id: str,
+    config: LLMConfig,
+    publish: Callable[[dict[str, Any]], None],
+    cancelled: threading.Event,
+) -> dict[str, Any]:
+    from memory_rl.controller.policy import PPOMemoryPolicy, load_checkpoint
+
+    started = time.monotonic()
+    validate_local_endpoint(config)
+    net, meta = load_checkpoint(artifact["path"])
+    # Resolve and pin the original tokenizer revision, not a moving "main".
+    identity = str(meta.get("tokenizer", ""))
+    model, separator, revision = identity.removeprefix("hf:").rpartition("@")
+    if not separator:
+        raise ValueError("checkpoint lacks a pinned HF tokenizer")
+    tokenizer = HFTokenizer(model, revision=revision, local_files_only=True)
+    validate_identity(meta, config.model, tokenizer.name)
+    if meta.get("variant") not in ("cache", "token"):
+        raise ValueError("unsupported controller variant")
+    policy = PPOMemoryPolicy(net, name=f"ppo_{meta['variant']}", greedy=True)
+    profile = get_profile(meta["profile"])
+    validate_profile(meta, profile)
+    loop = LoopConfig(**meta["loop"])
+    env = build_env("alfworld", max_steps=int(meta["env_max_steps"]))
+    try:
+        # Index only validation before reset: never enumerate test data.
+        if task_id not in env.task_ids("valid"):
+            raise ValueError("task is not in ALFWorld valid_seen")
+        episode = AgentEpisode(
+            env, task_id, seed=request.seed,
+            llm=OpenAICompatibleBackend(replace(config, max_retries=0)),
+            meter=CacheAwareCostMeter(profile), tokenizer=tokenizer, profile=profile,
+            config=loop, split="valid",
+        )
+        policy.reset(episode.policy_seed)
+        state: ControllerState | None = episode.begin()
+        assert state is not None
+        fixed_tokens = episode.current_prompt().prefix_tokens
+        publish({
+            "phase": "running", "task": {"id": request.task_id, "instruction": episode.instruction},
+            "initial_observation": "\n".join(item.text for item in state.items),
+            "checkpoint": request.checkpoint, "model": config.model,
+            "tokenizer": tokenizer.name, "profile": profile.name,
+            "context_limit": loop.context_limit_tokens,
+            "cost_note": "Simulated cache-weighted cost units; not USD or actual vLLM cache hits.",
+        })
+        turns: list[dict[str, Any]] = []
+        while state is not None:
+            if cancelled.is_set():
+                return {"phase": "cancelled", "elapsed_s": time.monotonic() - started}
+            decision = policy.decide(state)
+            publish({"phase": "waiting_for_qwen", "next_turn": len(turns) + 1})
+            usage_count = len(episode.provider_usage)
+            state, trace = episode.advance(decision)
+            turn = asdict(trace)
+            turn.update({
+                "memory_tokens": trace.prompt_tokens - fixed_tokens,
+                "fixed_prompt_tokens": fixed_tokens,
+                "total_prompt_tokens": trace.prompt_tokens,
+                "provider_usage": (
+                    episode.provider_usage[-1]
+                    if len(episode.provider_usage) > usage_count else None
+                ),
+            })
+            turns.append(turn)
+            publish({
+                "phase": "running", "turns": turns,
+                "elapsed_s": time.monotonic() - started,
+            })
+        record = episode.record(
+            method=policy.name, variant=meta["variant"], knob=request.checkpoint,
+        )
+        # Avoid local absolute paths/task filenames in browser metadata.
+        record["task_id"] = request.task_id
+        return {
+            "phase": "finished", "turns": turns, "record": record,
+            "elapsed_s": time.monotonic() - started,
+        }
+    finally:
+        close = getattr(env, "close", None)
+        if close is not None:
+            close()

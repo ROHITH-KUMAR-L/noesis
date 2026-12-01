@@ -1,4 +1,4 @@
-# CPU-only demo image: serves the Noesis web UI and its FastAPI endpoints.
+# CPU-only ALFWorld app. Connect it to an existing external inference endpoint.
 # Training and the vLLM service are deliberately out of scope (see compose).
 #
 #   docker build -t noesis:0.1.0 .
@@ -26,16 +26,23 @@ ENV UV_LINK_MODE=copy \
 
 WORKDIR /build
 COPY pyproject.toml README.md ./
-COPY src ./src
 
-# CPU-only torch keeps the image small; the demo never trains.
+# CPU-only torch runs controller inference; no LLM weights ship in this image.
+# Install .[web,envs,hf] dependencies before source, so edits reuse this layer.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential \
+ && rm -rf /var/lib/apt/lists/*
 RUN uv venv --python /usr/local/bin/python /opt/venv \
  && uv pip install --python /opt/venv/bin/python "torch>=2.4" \
       --index-url https://download.pytorch.org/whl/cpu \
- && uv pip install --python /opt/venv/bin/python ".[web]" \
+ && python -c "import tomllib; p=tomllib.load(open('pyproject.toml','rb'))['project']; deps=p['dependencies']+sum((p['optional-dependencies'][x] for x in ('web','envs','hf')),[]); open('/build/runtime.txt','w').write('\n'.join(deps))" \
+ && uv pip install --python /opt/venv/bin/python -r /build/runtime.txt \
  && rm -rf /opt/venv/lib/python3.11/site-packages/torch/test \
            /opt/venv/lib/python3.11/site-packages/torch/include \
  && find /opt/venv -name __pycache__ -type d -prune -exec rm -rf {} +
+
+COPY src ./src
+RUN uv pip install --python /opt/venv/bin/python --no-deps .
 
 # --- runtime -----------------------------------------------------------------
 FROM python:3.11-slim-bookworm AS runtime
@@ -57,16 +64,14 @@ RUN mkdir -p /app /home/app/.cache \
  && chown -R app:app /app /home/app
 
 WORKDIR /app
-# Committed toy policies/summary make the demo work without any GPU or model.
-COPY --chown=app:app demo ./demo
 COPY configs ./configs
 COPY --from=ui /ui/dist ./web/dist
-RUN chmod -R a+rX /app/demo /app/configs /app/web
+RUN chmod -R a+rX /app/configs /app/web
 
 USER app
 
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/meta', timeout=3)"
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"
 
 CMD ["python", "-m", "memory_rl.web", "--host", "0.0.0.0", "--port", "8080"]

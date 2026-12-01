@@ -1,5 +1,22 @@
 # Project state
 
+## Current scope — live ALFWorld application
+
+The application now supports only ALFWorld and real frozen-Qwen inference.
+Historical development notes below are retained for provenance, not as current
+runtime instructions. Use README.md and scripts/demo.sh for deployment.
+
+The completed sweep selected λ=0.3 for both controller variants. Each selected
+best row records 22/30 validation successes and zero edits. This is preliminary
+single-seed validation evidence, not proof of superiority or a final test result.
+The web runner uses saved weights unchanged, the saved loop configuration, the
+pinned tokenizer revision, and verified training-time pricing.
+
+Manual live probes on the restarted GPU VM exercised real Qwen14B and ALFWorld:
+one validation task completed in five calls; two others hit the application
+prompt budget and were honestly reported as context-overflow failures. These
+are demonstration checks, not an additional benchmark or checkpoint selection.
+
 ## Recovery repair — 2026-12-01
 
 The operator reported 13/20 full-history successes on ALFWorld validation with

@@ -35,6 +35,7 @@ from typing import Any
 
 import yaml
 
+from memory_rl.cost.pricing import config_dir
 from memory_rl.envs.base import AgentObservation, SplitName
 
 SPLIT_TO_TRAIN_EVAL: dict[str, str] = {
@@ -48,9 +49,8 @@ SPLIT_TO_DATA_KEY: dict[str, str] = {
     "test": "eval_ood_data_path",
 }
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CONFIG = _REPO_ROOT / "configs" / "env" / "alfworld_upstream.yaml"
-DEFAULT_FEW_SHOT = _REPO_ROOT / "configs" / "prompts" / "alfworld_react.txt"
+DEFAULT_CONFIG = config_dir() / "env" / "alfworld_upstream.yaml"
+DEFAULT_FEW_SHOT = config_dir() / "prompts" / "alfworld_react.txt"
 
 SYSTEM_PROMPT = (
     "You are an agent in a text-based household. Each turn, reply with exactly one "
@@ -289,6 +289,16 @@ class AlfWorldEnv:
             info["step_limit"] = True
         self._done = bool(done)
         return AgentObservation(text=_with_actions(str(text), infos)), reward, bool(done), info
+
+    def close(self) -> None:
+        """Release TextWorld workers when a live episode finishes or is cancelled."""
+        with _TEXTWORLD_LOCK:
+            for worker in self._workers.values():
+                close = getattr(worker, "close", None)
+                if close is not None:
+                    close()
+            self._workers.clear()
+            self._active = None
 
 
 def _with_actions(text: str, infos: dict[str, Any]) -> str:

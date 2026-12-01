@@ -12,15 +12,14 @@ from memory_rl.cost import CacheAwareCostMeter, get_profile
 from memory_rl.envs.agent_loop import AgentEpisode, LoopConfig
 from memory_rl.envs.base import AgentObservation
 from memory_rl.envs.policy_api import Decision
-from memory_rl.envs.toy import KeyHuntEnv
-from memory_rl.llm import ScriptedKeyHuntLLM
 from memory_rl.memory import TestTokenizer
+from tests.fakes import ContractEnv, FixtureLLM
 
 
 def test_observation_preserves_all_101_items_without_truncation() -> None:
     profile = get_profile("local-vllm-illustrative")
     episode = AgentEpisode(
-        KeyHuntEnv(), "keyhunt-train-0000", seed=0, llm=ScriptedKeyHuntLLM(),
+        ContractEnv(), "train/fixture-0", seed=0, llm=FixtureLLM(),
         meter=CacheAwareCostMeter(profile), tokenizer=TestTokenizer(),
         config=LoopConfig(context_limit_tokens=100_000),
     )  # fmt: skip
@@ -39,7 +38,7 @@ def test_observation_preserves_all_101_items_without_truncation() -> None:
 def test_unsupported_horizon_rejected_on_first_controller_observation() -> None:
     profile = get_profile("local-vllm-illustrative")
     episode = AgentEpisode(
-        KeyHuntEnv(), "keyhunt-train-0000", seed=0, llm=ScriptedKeyHuntLLM(),
+        ContractEnv(), "train/fixture-0", seed=0, llm=FixtureLLM(),
         meter=CacheAwareCostMeter(profile), tokenizer=TestTokenizer(),
     )  # fmt: skip
     state = episode.begin()
@@ -53,7 +52,7 @@ def test_greedy_no_edit_policy_survives_all_50_environment_steps() -> None:
     from memory_rl.controller.policy import ControllerNet, NetConfig, PPOMemoryPolicy
     from memory_rl.controller.reward import RewardConfig
 
-    class LongEnv(KeyHuntEnv):
+    class LongEnv(ContractEnv):
         max_steps = 50
 
         def reset(self, task_id: str, seed: int) -> AgentObservation:
@@ -68,18 +67,18 @@ def test_greedy_no_edit_policy_survives_all_50_environment_steps() -> None:
     def make_episode(task_id: str, seed: int) -> AgentEpisode:
         profile = get_profile("local-vllm-illustrative")
         return AgentEpisode(
-            LongEnv(), task_id, seed=seed, llm=ScriptedKeyHuntLLM(),
+            LongEnv(), task_id, seed=seed, llm=FixtureLLM(),
             meter=CacheAwareCostMeter(profile), tokenizer=TestTokenizer(),
             config=LoopConfig(context_limit_tokens=1_000_000),
         )  # fmt: skip
 
     torch.set_num_threads(1)
     policy = PPOMemoryPolicy(ControllerNet(NetConfig(no_edit_bias=100)))
-    episode = make_episode("keyhunt-train-0000", 0).run(policy)
+    episode = make_episode("train/fixture-0", 0).run(policy)
     assert len(episode.turns) == 50
     assert episode.counters.edits == 0
     cenv = ControllerEnv(make_episode, RewardConfig("cache", z=1))
-    cenv.reset("keyhunt-train-0000", 0)
+    cenv.reset("train/fixture-0", 0)
     for _ in range(50):
         obs, _, done, _ = cenv.step(0, np.zeros(MAX_ITEMS, dtype=int))
     assert done and obs is None

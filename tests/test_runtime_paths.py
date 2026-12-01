@@ -24,6 +24,6 @@ def test_config_dir_honours_the_environment(monkeypatch, tmp_path: Path) -> None
 
 def test_env_settings_follow_the_environment(monkeypatch, tmp_path: Path) -> None:
     (tmp_path / "env").mkdir()
-    (tmp_path / "env" / "toy.yaml").write_text("loop:\n  context_limit_tokens: 1234\n")
+    (tmp_path / "env" / "alfworld.yaml").write_text("loop:\n  context_limit_tokens: 1234\n")
     monkeypatch.setenv("NOESIS_CONFIG_DIR", str(tmp_path))
-    assert load_env_settings("toy")["loop"] == {"context_limit_tokens": 1234}
+    assert load_env_settings("alfworld")["loop"] == {"context_limit_tokens": 1234}

@@ -5,9 +5,10 @@ Guidance for Claude (and other AI coding agents) working in this repo. Read this
 interfaces, per-phase tests and exit gates). If this file and those disagree on **scope or
 claims**, this file is newer; flag the conflict instead of silently picking one.
 
-Status lives in the README phase table; details and next steps in [`state.md`](state.md). As of
-2026-11-22: Phases 0–6 done, Phase 8 (final evaluation) next. PPO has only been trained on the
-toy env with a mock LLM (validation split). **No test-split, ALFWorld or real-LLM result exists.**
+Current scope: **ALFWorld only**, using the trained PPO controllers and real frozen
+Qwen inference. The completed single-seed sweep is preliminary; selected checkpoints
+recorded 73.3% validation success with zero edits. No final test claim is supported.
+See README.md and docs/live-alfworld-plan.md for the live application and its contract.
 
 ## Project
 
@@ -71,8 +72,8 @@ Narrowed after the 2026-11-22 literature check ([`docs/novelty_check.md`](docs/n
   controllers (token-reward vs cache-reward PPO), reporting both token and real cost, including
   for observation masking (B3).
 
-Never write "the first" without "to our knowledge". Every claim carries the caveat "toy env,
-mock agent" until there is a real-LLM ALFWorld result. Re-check arXiv before the report (Phase 9).
+Never write "the first" without "to our knowledge". Current measurements are preliminary
+ALFWorld validation runs, not a final multi-seed test result. Re-check arXiv before reporting.
 
 ### Planned contributions (decided 2026-11-22; none run yet)
 

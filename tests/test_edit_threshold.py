@@ -22,16 +22,15 @@ from memory_rl.controller.policy import (  # noqa: E402
 from memory_rl.controller.reward import RewardConfig  # noqa: E402
 from memory_rl.cost import CacheAwareCostMeter, get_profile  # noqa: E402
 from memory_rl.envs.agent_loop import AgentEpisode, LoopConfig  # noqa: E402
-from memory_rl.envs.toy import KeyHuntEnv  # noqa: E402
-from memory_rl.llm import ScriptedKeyHuntLLM  # noqa: E402
 from memory_rl.memory import TestTokenizer  # noqa: E402
+from tests.fakes import ContractEnv, FixtureLLM  # noqa: E402
 
 PROFILE = get_profile("anthropic-sonnet-5-5")
 
 
 def factory(task_id: str, seed: int) -> AgentEpisode:
     return AgentEpisode(
-        KeyHuntEnv(), task_id, seed=seed, llm=ScriptedKeyHuntLLM(),
+        ContractEnv(), task_id, seed=seed, llm=FixtureLLM(),
         meter=CacheAwareCostMeter(PROFILE), tokenizer=TestTokenizer(), profile=PROFILE,
         config=LoopConfig(context_limit_tokens=20_000),
     )  # fmt: skip
@@ -39,7 +38,7 @@ def factory(task_id: str, seed: int) -> AgentEpisode:
 
 def mid_episode_obs(turns: int = 4) -> Observation:
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
-    obs = cenv.reset("keyhunt-train-0002", 0)
+    obs = cenv.reset("train/fixture-2", 0)
     for _ in range(turns):
         nxt, *_ = cenv.step(0, np.zeros(MAX_ITEMS, dtype=int))
         assert nxt is not None
@@ -73,7 +72,7 @@ def test_threshold_is_validated() -> None:
 
 def test_no_candidates_still_never_edit() -> None:
     cenv = ControllerEnv(factory, RewardConfig("cache", z=0.01))
-    first = cenv.reset("keyhunt-train-0002", 0)
+    first = cenv.reset("train/fixture-2", 0)
     assert not first.candidate.any()
     gate, _, _, _ = act(
         ControllerNet(), first, greedy=True, generator=None, edit_threshold=0.01

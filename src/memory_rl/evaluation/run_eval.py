@@ -130,7 +130,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="greedy gate threshold: edit when p(EDIT) >= this value (default 0.5)",
     )
     parser.add_argument("--env")
-    parser.add_argument("--llm", choices=["mock", "openai"])
+    parser.add_argument("--llm", choices=["openai"])
     parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--split", choices=["train", "valid", "test"])
     parser.add_argument("--profiles", nargs="+")
@@ -147,9 +147,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if split == "test" and not (args.allow_paid or cfg.get("confirm_test", False)):
         if not cfg.get("confirm_test"):
             print("note: running on the TEST split; this should happen once (plan.md §8)")
-    env_name = args.env or cfg.get("env", "toy")
+    env_name = args.env or cfg.get("env", "alfworld")
     env = build_env(env_name, **cfg.get("env_overrides", {}))
-    llm = build_llm(args.llm or cfg.get("llm", "mock"), allow_paid=args.allow_paid)
+    llm = build_llm(args.llm or cfg.get("llm", "openai"), allow_paid=args.allow_paid)
     profiles = args.profiles or cfg.get("profiles", ["anthropic-sonnet-5-5"])
     n_tasks = args.tasks or cfg.get("tasks", 60)
     seeds = args.seeds or cfg.get("seeds", [0, 1, 2])

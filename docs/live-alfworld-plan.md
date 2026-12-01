@@ -62,8 +62,9 @@ model IDs; they do not attest a remote service's weights cryptographically.
   calls, `success=true`, zero memory edits. No benchmark claim is inferred.
 - Native server and SSH-forwarded HTTP API verified. The retired local
   container was stopped to avoid serving a different interface by accident.
-- Docker rebuild is a separate local verification still in progress; the
-  demonstration uses the verified native VM launcher, not an unverified image.
+- Docker image rebuilt from the final sources: 1,581,012,169 bytes (1.47 GiB).
+  ALFWorld/TextWorld imports, health handler and pinned legacy pricing passed
+  inside the image. The live demonstration uses the verified native VM launcher.
 - Automated browser capture was unavailable because no Chromium executable
   is installed. The production bundle and API were checked, but no visual
   screenshot verification is claimed.

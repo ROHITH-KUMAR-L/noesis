@@ -27,7 +27,7 @@ def _stub(*, chat_template: str = "qwen") -> Any:
     """Build an HFTokenizer without importing transformers or hitting the hub."""
     from memory_rl.llm.hf_tokenizer import HFTokenizer
 
-    tok = object.__new__(HFTokenizer)
+    tok: Any = object.__new__(HFTokenizer)
     tok.model = "stub/model"
     tok.requested_revision = "main"
     tok._allow_chatml_fallback = False

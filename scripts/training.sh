@@ -17,6 +17,7 @@
 # Tunables (env): MAIN_UPDATES, SWEEP_UPDATES, MAIN_SEEDS, WORKERS, GATE_TASKS,
 #   GATE_THRESHOLD, ALLOW_NO_IMPROVEMENT=1, NOESIS_SKIP_SERVE=1, HF_REPO_PREFIX.
 set -euo pipefail
+export PYTHONUNBUFFERED=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -28,11 +29,15 @@ PY="${VENV}/bin/python"
 STAGE="all"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --stage) STAGE="$2"; shift 2 ;;
+    --stage) [ $# -ge 2 ] || { echo "error: --stage needs a value" >&2; exit 2; }
+      STAGE="$2"; shift 2 ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+case "$STAGE" in gate|pilot|sweep|main|final|all) ;; *)
+  echo "error: unknown --stage $STAGE" >&2; exit 2 ;;
+esac
 
 MAIN_UPDATES="${MAIN_UPDATES:-120}"
 SWEEP_UPDATES="${SWEEP_UPDATES:-20}"
@@ -53,12 +58,14 @@ else
   die ".env missing; run scripts/setup.sh first"
 fi
 
-if [ -z "${HF_TOKEN:-}" ]; then
+if [ "$STAGE" != "gate" ] && [ -z "${HF_TOKEN:-}" ]; then
   printf 'Hugging Face token (hidden; for checkpoint upload): '
   read -rs HF_TOKEN; printf '\n'
 fi
-[ -n "${HF_TOKEN:-}" ] || die "HF_TOKEN is empty"
-export HF_TOKEN HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
+if [ "$STAGE" != "gate" ]; then
+  [ -n "${HF_TOKEN:-}" ] || die "HF_TOKEN is empty"
+  export HF_TOKEN HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
+fi
 
 
 if [ "${NOESIS_SKIP_SERVE:-0}" != "1" ]; then
@@ -67,20 +74,21 @@ if [ "${NOESIS_SKIP_SERVE:-0}" != "1" ]; then
   scripts/serve.sh wait 1200
 fi
 
-HF_USER="$("$PY" - <<'PY'
+if [ "$STAGE" != "gate" ]; then
+"$PY" - <<'PY'
 import os
 from huggingface_hub import HfApi
-try:
-    print(HfApi(token=os.environ["HF_TOKEN"]).whoami()["name"])
-except Exception:
-    print("")
+HfApi(token=os.environ["HF_TOKEN"]).whoami()
+print("HF token verified (token not logged)")
 PY
-)"
-[ -n "$HF_USER" ] || die "could not resolve the HF account; set HF_REPO_PREFIX explicitly"
+fi
 HF_REPO="rohithkumarl/noesis"
 
 RUN_DIR="${RUN_DIR:-results/run_$(date +%Y%m%d_%H%M%S)}"
 mkdir -p "$RUN_DIR/logs" "$RUN_DIR/stages"
+command -v flock >/dev/null || die "flock is required (install util-linux)"
+exec 9>"$RUN_DIR/.pipeline.lock"
+flock -n 9 || die "another pipeline process is using $RUN_DIR"
 
 if ! "$PY" - <<'PY'
 import torch
@@ -113,10 +121,10 @@ train_run() { # variant lam seed updates outdir tag upload
   "$PY" -m memory_rl.controller.train \
     --config "$TRAIN_CONFIG" --llm openai --allow-paid \
     --variant "$variant" --lam "$lam" --seed "$seed" --updates "$updates" \
-    --workers "$WORKERS" --out "$outdir" --tag "$tag" \
+    --workers "$WORKERS" --out "$outdir" --tag "$tag" --resume \
     --tokenizer "hf:${NOESIS_LLM_MODEL:?serving model missing from .env}" \
     "${upload_args[@]}" \
-    2>&1 | tee "$RUN_DIR/logs/train_${variant}_lam${lam}_s${seed}${tag}.log"
+    2>&1 | tee -a "$RUN_DIR/logs/train_${variant}_lam${lam}_s${seed}${tag}.log"
 }
 
 summary_success() { # summary.json -> success_mean for the first row
@@ -146,12 +154,13 @@ run_gate() {
   "$PY" -m memory_rl.evaluation.run_eval \
     --config "$EVAL_CONFIG" --llm openai --allow-paid \
     --split valid --tasks "$GATE_TASKS" --seeds 0 --workers "$WORKERS" \
-    --method full_history --out "$RUN_DIR/gate" --overwrite \
+    --method full_history --out "$RUN_DIR/gate" \
     2>&1 | tee "$RUN_DIR/logs/gate.log"
   local success
   success="$(summary_success "$RUN_DIR/gate/summary.json")"
   echo "full-history success on valid_seen: $success (gate $GATE_THRESHOLD)"
-  if ! "$PY" -c "import sys; sys.exit(0 if float('$success') >= float('$GATE_THRESHOLD') else 1)"; then
+  if ! "$PY" -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' \
+      "$success" "$GATE_THRESHOLD"; then
     cat >&2 <<EOF
 
 GATE FAILED: full-history success $success < $GATE_THRESHOLD.
@@ -170,7 +179,7 @@ EOF
 # --- pilot -------------------------------------------------------------------
 run_pilot() {
   log "PILOT: 10 updates; the policy must move before the full run"
-  train_run cache 1.0 0 10 "$RUN_DIR/pilot" "_pilot"
+  train_run cache 1.0 0 10 "$RUN_DIR/pilot" "_pilot" 1
   local history="$RUN_DIR/pilot/ppo_cache_lam1_local-vllm-illustrative_s0_pilot/history.json"
   local ok=0
   "$PY" - "$history" "$RUN_DIR/pilot/guard.json" <<'PY' || ok=1
@@ -203,7 +212,7 @@ EOF
       "$MAIN_UPDATES" "$MAIN_SEEDS" "$SWEEP_UPDATES" <<'PY'
 import json, sys
 h = json.load(open(sys.argv[1]))["history"]
-per_update = h[-1]["elapsed_s"] / h[-1]["update"]
+per_update = sum(row["update_s"] for row in h) / len(h)
 gate = json.load(open(sys.argv[2]))
 gate_tasks = gate["tasks"]
 gate_per_task = gate["elapsed_s"] / gate_tasks
@@ -212,7 +221,8 @@ sweep_h = 6 * sweep_updates * per_update / 3600
 main_h = 2 * main_seeds * main_updates * per_update / 3600
 final_eps = 134 * (5 + 2 * 3)
 final_h = final_eps * gate_per_task / 3600
-print(f"measured {per_update:.1f} s/update  (pilot, {len(h)} updates)")
+print(f"measured {per_update:.1f} s/update for rollouts + PPO (pilot, {len(h)} updates)")
+print("Calibration, validation, startup, and upload time are additional; this is not a deadline guarantee.")
 print(f"estimated remaining: sweep ~{sweep_h:.1f} h, main ~{main_h:.1f} h, "
       f"final eval ~{final_h:.1f} h (rough: from gate wall time)")
 PY
@@ -317,6 +327,9 @@ run_stage() {
     echo "stage $name already complete; resuming after it"
     return
   fi
+  if [ "$name" = "pilot" ] && [ ! -f "$RUN_DIR/stages/gate.complete" ]; then
+    die "pilot requires a passed gate in the same RUN_DIR; run --stage gate first"
+  fi
   "$function"
   date -u +%FT%TZ >"$marker"
 }
@@ -339,4 +352,8 @@ esac
 
 log "done"
 echo "artifacts: $RUN_DIR"
-echo "report: $RUN_DIR/final_summary.json (do not tune on it; it is the test split)"
+if [ -f "$RUN_DIR/final_summary.json" ]; then
+  echo "report: $RUN_DIR/final_summary.json (do not tune on it; it is the test split)"
+else
+  echo "completed stage: $STAGE (no final test report has been produced)"
+fi

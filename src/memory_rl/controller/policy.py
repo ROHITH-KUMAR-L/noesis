@@ -31,6 +31,7 @@ from memory_rl.controller.features import (
     Observation,
     build_observation,
 )
+from memory_rl.controller.persistence import save_torch
 from memory_rl.envs.policy_api import ControllerState, Decision
 
 NEG_INF = -1e9  # used as -inf; exp underflows to exactly 0 in float32
@@ -76,6 +77,12 @@ class ObsBatch:
     def index(self, idx: torch.Tensor) -> ObsBatch:
         return ObsBatch(
             self.items[idx], self.present[idx], self.action_mask[idx], self.global_features[idx]
+        )
+
+    def to(self, device: torch.device) -> ObsBatch:
+        return ObsBatch(
+            self.items.to(device), self.present.to(device),
+            self.action_mask.to(device), self.global_features.to(device),
         )
 
 
@@ -171,7 +178,7 @@ def act(
     net: ControllerNet, obs: Observation, *, greedy: bool, generator: torch.Generator | None
 ) -> tuple[int, np.ndarray, float, float]:
     """Sample (or argmax) one joint action. Returns gate, item actions, log-prob, value."""
-    batch = ObsBatch.from_observations([obs])
+    batch = ObsBatch.from_observations([obs]).to(next(net.parameters()).device)
     out = net(batch)
     if greedy:
         gate = out.gate_logits.argmax(-1)
@@ -181,7 +188,9 @@ def act(
         probs = torch.softmax(out.item_logits[0], -1)  # [M, 3]
         items = torch.multinomial(probs, 1, generator=generator)[:, 0].unsqueeze(0)
     joint = evaluate_actions(out, batch, gate, items)
-    return int(gate[0]), items[0].numpy().copy(), float(joint.log_prob[0]), float(out.value[0])
+    return (
+        int(gate[0]), items[0].cpu().numpy().copy(), float(joint.log_prob[0]), float(out.value[0])
+    )
 
 
 # --- checkpoints & deployable policy ----------------------------------------------------
@@ -190,7 +199,8 @@ def act(
 def save_checkpoint(path: str | Path, net: ControllerNet, meta: Mapping[str, Any]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(
+    save_torch(
+        path,
         {
             "schema_version": SCHEMA_VERSION,
             "max_items": MAX_ITEMS,
@@ -198,7 +208,6 @@ def save_checkpoint(path: str | Path, net: ControllerNet, meta: Mapping[str, Any
             "state_dict": net.state_dict(),
             "meta": dict(meta),
         },
-        path,
     )
 
 
@@ -226,10 +235,10 @@ class PPOMemoryPolicy:
         self.net = net
         self.name = name
         self.greedy = greedy
-        self._gen = torch.Generator().manual_seed(0)
+        self._gen = torch.Generator(device=next(net.parameters()).device).manual_seed(0)
 
     def reset(self, seed: int) -> None:
-        self._gen = torch.Generator().manual_seed(seed)
+        self._gen = torch.Generator(device=next(self.net.parameters()).device).manual_seed(seed)
 
     def decide(self, state: ControllerState) -> Decision:
         from memory_rl.controller.env import decision_from_arrays

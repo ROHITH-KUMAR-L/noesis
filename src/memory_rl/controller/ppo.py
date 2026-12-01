@@ -8,9 +8,10 @@ losses, advantages or weights.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+from threading import Event
 from typing import Any
 
 import numpy as np
@@ -40,6 +41,20 @@ class PPOConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def validate(self) -> None:
+        for name in ("episodes_per_update", "epochs", "minibatch_size"):
+            if type(getattr(self, name)) is not int or getattr(self, name) < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        for name in ("clip", "gamma", "gae_lambda", "entropy_coef", "value_coef",
+                     "lr", "max_grad_norm"):
+            value = getattr(self, name)
+            if not np.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and nonnegative")
+        if not 0 < self.clip < 1 or not 0 <= self.gamma <= 1 or not 0 <= self.gae_lambda <= 1:
+            raise ValueError("clip, gamma, gae_lambda outside valid range")
+        if self.lr <= 0 or self.max_grad_norm <= 0:
+            raise ValueError("lr and max_grad_norm must be positive")
 
 
 @dataclass(slots=True)
@@ -132,6 +147,7 @@ def collect(
     rng: np.random.Generator,
     generator: torch.Generator,
     episodes: int,
+    progress: Callable[..., Any] | None = None,
 ) -> Rollout:
     """Sample ``episodes`` rollouts, optionally one thread per ``ControllerEnv``.
 
@@ -151,17 +167,33 @@ def collect(
         (task_ids[int(rng.integers(len(task_ids)))], int(rng.integers(2**31)))
         for _ in range(episodes)
     ]
-    base_seed = int(generator.initial_seed())
+    # Consume RNG state, rather than repeating initial_seed() at each update.
+    base_seed = int(torch.randint(2**31, (1,), generator=generator, device=generator.device).item())
     generators = [
-        torch.Generator().manual_seed((base_seed + i) % (2**63 - 1)) for i in range(episodes)
+        torch.Generator(device=next(net.parameters()).device).manual_seed(
+            (base_seed + i) % (2**63 - 1)
+        ) for i in range(episodes)
     ]
+    cancelled = Event()
 
     def run_bucket(worker: int) -> list[tuple[int, Rollout]]:
         cenv = pool[worker]
-        return [
-            (i, _run_episode(cenv, net, plan[i][0], plan[i][1], generators[i]))
-            for i in range(worker, episodes, len(pool))
-        ]
+        results = []
+        for i in range(worker, episodes, len(pool)):
+            if cancelled.is_set():
+                break
+            try:
+                part = _run_episode(cenv, net, plan[i][0], plan[i][1], generators[i])
+                if progress:
+                    progress(
+                        episode=i + 1, episodes=episodes, turns=len(part),
+                        success=part.episode_success[0],
+                    )
+            except BaseException:
+                cancelled.set()
+                raise
+            results.append((i, part))
+        return results
 
     if len(pool) == 1 or episodes == 1:
         parts = run_bucket(0)
@@ -192,12 +224,13 @@ def update(
         config.gae_lambda,
     )
     adv_n = (adv - adv.mean()) / (adv.std() + 1e-8)
-    batch = ObsBatch.from_observations(rollout.obs)
-    gate = torch.as_tensor(rollout.gate, dtype=torch.long)
-    items = torch.as_tensor(np.stack(rollout.items), dtype=torch.long)
-    old_logp = torch.as_tensor(rollout.log_prob, dtype=torch.float32)
-    adv_t = torch.as_tensor(adv_n, dtype=torch.float32)
-    ret_t = torch.as_tensor(returns, dtype=torch.float32)
+    device = next(net.parameters()).device
+    batch = ObsBatch.from_observations(rollout.obs).to(device)
+    gate = torch.as_tensor(rollout.gate, dtype=torch.long, device=device)
+    items = torch.as_tensor(np.stack(rollout.items), dtype=torch.long, device=device)
+    old_logp = torch.as_tensor(rollout.log_prob, dtype=torch.float32, device=device)
+    adv_t = torch.as_tensor(adv_n, dtype=torch.float32, device=device)
+    ret_t = torch.as_tensor(returns, dtype=torch.float32, device=device)
 
     net.train()
     stats: dict[str, list[float]] = {"policy_loss": [], "value_loss": [], "entropy": [], "kl": []}
@@ -205,7 +238,7 @@ def update(
     for _ in range(config.epochs):
         order = rng.permutation(n)
         for start in range(0, n, config.minibatch_size):
-            idx = torch.as_tensor(order[start : start + config.minibatch_size])
+            idx = torch.as_tensor(order[start : start + config.minibatch_size], device=device)
             mb = batch.index(idx)
             out = net(mb)
             joint = evaluate_actions(out, mb, gate[idx], items[idx])

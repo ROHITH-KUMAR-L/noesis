@@ -19,8 +19,10 @@ from numpy.typing import NDArray
 from memory_rl.envs.policy_api import ControllerState
 from memory_rl.memory import MemoryStatus, MemoryType, OperationKind
 
-SCHEMA_VERSION = "keyhunt-ctrl-v1"
-MAX_ITEMS = 64
+SCHEMA_VERSION = "memory-ctrl-v2-128"
+# A reset observation plus two items/turn fits a full 50-step ALFWorld episode.
+# Never truncate history to satisfy the controller shape.
+MAX_ITEMS = 128
 ACTIONS: tuple[OperationKind, ...] = (
     OperationKind.KEEP,
     OperationKind.COMPRESS,
@@ -89,6 +91,11 @@ def build_observation(
     budget_remaining: float = 0.0,
     cap_headroom: float = 0.0,
 ) -> Observation:
+    if 1 + 2 * state.max_turns > MAX_ITEMS:
+        raise ValueError(
+            f"episode horizon {state.max_turns} exceeds controller capacity {MAX_ITEMS}; "
+            "unsupported configuration (memory is never silently truncated)"
+        )
     items = state.items
     if len(items) > MAX_ITEMS:
         raise ValueError(f"{len(items)} active items exceed MAX_ITEMS={MAX_ITEMS}")

@@ -1,5 +1,25 @@
 # Project state
 
+## Recovery repair — 2026-12-01
+
+The operator reported 13/20 full-history successes on ALFWorld validation with
+Qwen2.5-14B-Instruct-AWQ and available-command prompting (7 context-overflow
+failures). This is an operator-supplied gate measurement, not a PPO result.
+The first 10-update pilot crashed during validation at 65 active memory items
+against a 64-item schema, before any checkpoint was saved. Its in-memory weights
+are lost; no trained ALFWorld checkpoint/result is claimed.
+
+The repair expands the schema to 128 (without truncation), checks episode
+capacity before paid calls, and saves atomic optimizer/RNG recovery snapshots
+before validation on every update. Calibration and validation now run on
+independent parallel environments. Phase/episode logging, a 30-second heartbeat,
+and `status.json` expose progress. Real config selects CUDA explicitly; earlier
+code only reported CUDA availability while leaving PPO on CPU.
+
+See `docs/training-reliability.md` for the audit/test scope and `README.md` for
+the exact same-command resume procedure. No completed real-LLM pilot or final
+test evaluation has been measured after this repair yet.
+
 Snapshot of where the work stands, so it can be picked up later. Last updated 2026-11-30.
 
 **Bottom line:** Phases 0–6 are implemented and tested for the toy env, and the

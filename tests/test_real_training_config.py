@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -25,7 +27,7 @@ def test_real_training_configs_use_openai_and_the_awq_tokenizer() -> None:
 def test_serve_script_runs_exactly_one_awq_vllm_process() -> None:
     script = _read("scripts/serve.sh")
 
-    assert 'MODEL="${NOESIS_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}"' in script
+    assert "Qwen/Qwen2.5-7B-Instruct-AWQ" in script
     assert "CUDA_VISIBLE_DEVICES=0" in script
     assert "for gpu in $(gpu_ids)" not in script
     assert "NOESIS_VLLM_MAX_SEQS:-12" in script
@@ -38,3 +40,15 @@ def test_training_script_requires_cuda_and_resumable_stage_markers() -> None:
     assert "RUN_DIR" in script
     assert ".complete" in script
     assert "--llm mock" not in script
+
+
+def test_service_restart_uses_the_model_configured_for_the_answerer() -> None:
+    script = _read("scripts/serve.sh")
+    assignment = next(line for line in script.splitlines() if line.startswith("MODEL="))
+    env = {key: value for key, value in os.environ.items() if key != "NOESIS_MODEL"}
+    env["NOESIS_LLM_MODEL"] = "Qwen/Qwen2.5-14B-Instruct-AWQ"
+    result = subprocess.run(
+        ["bash", "-c", assignment + '\nprintf "%s" "$MODEL"'],
+        env=env, text=True, capture_output=True, check=True,
+    )
+    assert result.stdout == "Qwen/Qwen2.5-14B-Instruct-AWQ"

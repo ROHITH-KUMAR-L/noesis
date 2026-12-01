@@ -18,7 +18,7 @@ if [ -f .env ]; then
   set +a
 fi
 
-MODEL="${NOESIS_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}"
+MODEL="${NOESIS_MODEL:-${NOESIS_LLM_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}}"
 SERVED="${NOESIS_SERVED_MODEL:-$MODEL}"
 PORT="${NOESIS_VLLM_PORT:-8001}"
 MAX_LEN="${NOESIS_VLLM_MAX_LEN:-8192}"

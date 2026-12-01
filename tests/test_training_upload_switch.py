@@ -67,9 +67,13 @@ def test_no_upload_reaches_training_even_when_hub_authentication_is_broken(
 
 def test_sweep_invocation_uses_short_budget_and_patience(tmp_path: Path) -> None:
     root, script, invocation, env = fake_repo(tmp_path, gate_passed=True)
+    # The sweep does not upload; it must not demand or read an HF token.
+    env.pop("HF_TOKEN", None)
+    env["NOESIS_UPLOAD"] = "1"
     result = subprocess.run(
         ["bash", str(script), "--stage", "sweep"],
         cwd=root, env=env, capture_output=True, text=True, timeout=15,
+        stdin=subprocess.DEVNULL,
     )
     assert result.returncode == 19, result.stdout + result.stderr
     args = invocation.read_text().splitlines()

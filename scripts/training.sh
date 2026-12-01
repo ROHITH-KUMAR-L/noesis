@@ -56,6 +56,9 @@ UPLOAD="${NOESIS_UPLOAD:-1}"
 case "$UPLOAD" in 0|1) ;; *)
   echo "error: NOESIS_UPLOAD must be 0 or 1" >&2; exit 2 ;;
 esac
+# Only these stages push controller artifacts; sweeps and final evaluation do
+# not, so they must never block on a token prompt.
+case "$STAGE" in pilot|main|all) WANTS_UPLOAD=1 ;; *) WANTS_UPLOAD=0 ;; esac
 
 log()  { printf '\n\033[1m=== %s ===\033[0m\n' "$*"; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -74,11 +77,11 @@ if [ "$UPLOAD" = "0" ]; then
   export HF_HUB_DISABLE_IMPLICIT_TOKEN=1
   echo "Hub uploads disabled; checkpoints and metrics remain local."
 fi
-if [ "$UPLOAD" = "1" ] && [ "$STAGE" != "gate" ] && [ -z "${HF_TOKEN:-}" ]; then
+if [ "$UPLOAD" = "1" ] && [ "$WANTS_UPLOAD" = "1" ] && [ -z "${HF_TOKEN:-}" ]; then
   printf 'Hugging Face token (hidden; for checkpoint upload): '
   read -rs HF_TOKEN; printf '\n'
 fi
-if [ "$UPLOAD" = "1" ] && [ "$STAGE" != "gate" ]; then
+if [ "$UPLOAD" = "1" ] && [ "$WANTS_UPLOAD" = "1" ]; then
   [ -n "${HF_TOKEN:-}" ] || die "HF_TOKEN is empty"
   export HF_TOKEN HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
 fi

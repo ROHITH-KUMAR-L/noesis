@@ -112,7 +112,8 @@ SWEEP_UPDATES=10 scripts/training.sh --stage sweep
 
 Both limits are overridable: `SWEEP_UPDATES`, `SWEEP_VALIDATE_EVERY`,
 `SWEEP_PATIENCE`, `MAIN_PATIENCE`. Early stopping is judged only on the fixed
-validation tasks, never on the noisier sampled training episodes.
+validation tasks, never on the noisier sampled training episodes. The sweep and
+final evaluation never upload, so they do not ask for an HF token.
 5. **final** — baselines and both controllers on all 134 `valid_unseen` tasks.
    Run this once; it is the test split.
 

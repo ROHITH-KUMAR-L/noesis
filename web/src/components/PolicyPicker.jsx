@@ -63,6 +63,7 @@ export default function PolicyPicker({ meta, value, onChange, idPrefix }) {
             {runs.map((r) => (
               <option key={r.id} value={r.id}>
                 λ = {r.lam}, seed {r.seed}
+                {r.env && r.env !== "toy" ? ` · ${r.env}` : ""}
               </option>
             ))}
           </select>

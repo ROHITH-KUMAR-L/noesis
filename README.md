@@ -232,14 +232,20 @@ What it shows, all computed live by the same harness used for evaluation:
 - **Episode replay** — two policies on the same task, prompt-token ledger split
   by how the provider bills cached, written, uncached and output tokens, plus
   the verdict (`success`, `context_overflow`, `step_limit`, `env_done`).
+- **Published controllers** — the real ALFWorld sweep checkpoints (frozen 4-bit
+  Qwen) are selectable next to the toy ones and are labelled with their
+  environment and model. Selecting one on a toy task is explicitly marked as
+  zero-shot transfer; it behaves like full history there because it learned
+  `NO_EDIT` on ALFWorld.
 - **Guided scenarios** — four measured walkthroughs: full history overflowing
   the budget, a blind window losing a key, edits that shrink tokens but raise
   the bill, and the token-reward controller over-editing. Regenerate after any
   change with `python scripts/build_demo_scenarios.py`.
 - **Cache playground** — the same call sequence under `never_prune` versus
   windowing / compaction, with the break-even visible.
-- **Results** — a measured toy comparison (three seeds, scripted LLM), labelled
-  as toy; it is not an ALFWorld result.
+- **Results** — a measured toy comparison (three seeds, scripted LLM), plus a
+  table of every controller's real validation rows read from its `history.json`
+  (ALFWorld: single seed, 10 updates, 30 `valid_seen` tasks).
 
 The image is CPU-only: multi-stage build, Vite bundle built with Node and then
 discarded, CPU torch pruned of headers and tests. `checkpoints/` and `results/`

@@ -92,6 +92,11 @@ button, select, input { font: inherit; color: inherit; }
 .chip:hover { border-color: var(--ink); color: var(--ink); }
 .chip.active { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 
+.note {
+  margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--written);
+  background: #fdf6e3; color: var(--ink-2); font-size: 0.85rem; line-height: 1.45;
+}
+
 /* --- replay ------------------------------------------------------------------ */
 .duel { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 @media (max-width: 960px) { .duel { grid-template-columns: 1fr; } }

@@ -25,6 +25,13 @@ export default function Results() {
   const [runName, setRunName] = useState(null);
   const [profile, setProfile] = useState(null);
   const [hover, setHover] = useState(null);
+  const [training, setTraining] = useState([]);
+
+  useEffect(() => {
+    api("/api/training-runs")
+      .then((d) => setTraining(d.runs ?? []))
+      .catch(() => setTraining([]));
+  }, []);
 
   useEffect(() => {
     api("/api/results")
@@ -198,6 +205,54 @@ export default function Results() {
             ))}
         </tbody>
       </table>
+
+      {training.length ? (
+        <div style={{ marginTop: 34 }}>
+          <h3 className="lane-title">Trained controllers, read from their run history</h3>
+          <p className="sub">
+            Best validation row per run, exactly as the trainer logged it. ALFWorld rows are
+            single-seed 10-update sweeps on 30 <code>valid_seen</code> tasks with a frozen 4-bit
+            Qwen; their cost is the illustrative cache-weighted objective, not a provider bill.
+            The toy rows run the scripted LLM.
+          </p>
+          <table className="rows">
+            <thead>
+              <tr>
+                <th scope="col">Run</th>
+                <th scope="col">Environment</th>
+                <th scope="col">Model</th>
+                <th scope="col">λ</th>
+                <th scope="col">Updates</th>
+                <th scope="col">Best update</th>
+                <th scope="col">Solved</th>
+                <th scope="col">Mean cost</th>
+                <th scope="col">Edits / episode</th>
+              </tr>
+            </thead>
+            <tbody>
+              {training.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.id.replace(/_/g, " ")}</td>
+                  <td>{r.env}</td>
+                  <td>{String(r.llm).split(":").pop()}</td>
+                  <td>{r.lam}</td>
+                  <td>{r.updates}</td>
+                  <td>{r.best ? r.best.update : "—"}</td>
+                  <td>{r.best ? pct(r.best.success) : "—"}</td>
+                  <td>{r.best ? usd(r.best.cost) : "—"}</td>
+                  <td>{r.best ? r.best.edits.toFixed(2) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="honesty">
+            The ALFWorld controllers solve 70–73% of validation tasks while making zero edits, so
+            they are full-history policies in practice. That is the measured negative result, not
+            a display bug.
+          </p>
+        </div>
+      ) : null}
+
       <p className="honesty">
         {run?.note}. LLM: {run?.llm}. Code version {run?.git_commit}.
       </p>

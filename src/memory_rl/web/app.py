@@ -90,7 +90,13 @@ def _checkpoint_meta(path: Path) -> dict[str, Any]:
     history = path.parent / "history.json"
     if history.exists():
         meta = json.loads(history.read_text())["meta"]
-        return {k: meta.get(k) for k in ("variant", "lam", "profile", "seed", "z")}
+        return {
+            k: meta.get(k)
+            for k in (
+                "variant", "lam", "profile", "seed", "z", "env", "llm",
+                "schema_version", "valid_task_count",
+            )
+        }
     return {}
 
 
@@ -269,6 +275,59 @@ def playground(req: PlaygroundRequest) -> dict[str, Any]:
             "total_tokens": sum(c["prompt_tokens"] for c in calls),
         }
     return {"profile": profile.name, "baseline": "never_prune", "strategy": req.strategy, **results}
+
+
+@app.get("/api/training-runs")
+def training_runs() -> dict[str, Any]:
+    """Real validation rows straight from each checkpoint's ``history.json``.
+
+    Nothing here is recomputed or smoothed: ``best`` is the row that maximised
+    the run's validation objective, exactly as the trainer recorded it.
+    """
+    runs = []
+    for name, path in _checkpoints().items():
+        history_path = path.parent / "history.json"
+        if not history_path.is_file():
+            continue
+        history = json.loads(history_path.read_text(encoding="utf-8"))
+        meta = history["meta"]
+        rows = [row for row in history["history"] if "valid_objective" in row]
+        best = max(rows, key=lambda row: row["valid_objective"]) if rows else None
+        runs.append(
+            {
+                "id": name,
+                "env": meta.get("env"),
+                "llm": meta.get("llm"),
+                "variant": meta.get("variant"),
+                "lam": meta.get("lam"),
+                "seed": meta.get("seed"),
+                "profile": meta.get("profile"),
+                "schema_version": meta.get("schema_version"),
+                "updates": len(history["history"]),
+                "valid_task_count": meta.get("valid_task_count"),
+                "best": None
+                if best is None
+                else {
+                    "update": best["update"],
+                    "success": best["valid_success"],
+                    "cost": best["valid_real_cost"],
+                    "edits": best["valid_edits"],
+                    "objective": best["valid_objective"],
+                },
+                "rows": [
+                    {
+                        "update": row["update"],
+                        "success": row["valid_success"],
+                        "cost": row["valid_real_cost"],
+                        "edits": row["valid_edits"],
+                        "objective": row["valid_objective"],
+                    }
+                    for row in rows
+                ],
+            }
+        )
+    runs.sort(key=lambda run: (str(run["env"]), str(run["variant"]), float(run["lam"] or 0)))
+    return {"runs": runs}
 
 
 @app.get("/api/scenarios")

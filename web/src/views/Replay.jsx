@@ -212,6 +212,11 @@ function Lane({ side, meta, policy, onPolicy, run, other, scale, turn, onTurn })
   const rec = run?.record;
   const cachedShare = rec ? rec.cached_tokens_total / rec.prompt_tokens_total : null;
   const diff = rec && other ? rec.total_cost / other.record.total_cost - 1 : null;
+  const checkpoint = policy.checkpoint
+    ? meta.checkpoints.find((c) => c.id === policy.checkpoint)
+    : null;
+  const offDomain =
+    checkpoint?.env && meta.env.startsWith("toy") && checkpoint.env !== "toy";
 
   return (
     <article className="lane" aria-label={`${side} policy`}>
@@ -224,6 +229,13 @@ function Lane({ side, meta, policy, onPolicy, run, other, scale, turn, onTurn })
       <div className="controls" style={{ margin: "12px 0 0" }}>
         <PolicyPicker meta={meta} value={policy} onChange={onPolicy} idPrefix={side} />
       </div>
+      {offDomain ? (
+        <p className="note">
+          Trained on <strong>{checkpoint.env}</strong> with {checkpoint.llm}. Running it on
+          this toy task is zero-shot transfer, so its edits are not the behaviour it was
+          trained for. See the Results tab for its measured {checkpoint.env} numbers.
+        </p>
+      ) : null}
       {rec ? (
         <div className="totals">
           <div>

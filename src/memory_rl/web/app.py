@@ -85,7 +85,9 @@ def start_episode(request: LiveRequest) -> dict[str, str]:
             f"and the Qwen endpoint ({type(exc).__name__}).",
         ) from exc
     try:
-        key = jobs.start(execute)
+        key = jobs.start(execute, initial={
+            "mode": request.mode, "seed": request.seed, "checkpoint": request.checkpoint,
+        })
         return {"id": key}
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc

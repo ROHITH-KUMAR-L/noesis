@@ -5,13 +5,14 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import random
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import yaml
@@ -23,6 +24,7 @@ from memory_rl.envs.agent_loop import AgentEpisode, LoopConfig, build_env
 from memory_rl.envs.policy_api import ControllerState
 from memory_rl.llm.backend import LLMConfig, OpenAICompatibleBackend
 from memory_rl.llm.hf_tokenizer import HFTokenizer
+from memory_rl.web.exploration import EXPLORATION_FILL, select_decision
 
 LOG = logging.getLogger(__name__)
 
@@ -32,6 +34,7 @@ class LiveRequest(BaseModel):
     task_id: str = Field(min_length=1, max_length=256)
     checkpoint: str = Field(min_length=1, max_length=160)
     seed: int = Field(default=0, ge=0, le=2147483647)
+    mode: Literal["trained", "balanced_exploration"] = "trained"
 
 
 def checkpoint_catalog(root: Path) -> dict[str, dict[str, Any]]:
@@ -92,7 +95,9 @@ class JobStore:
         self._threads: dict[str, threading.Thread] = {}
         self._cancels: dict[str, threading.Event] = {}
 
-    def start(self, execute: Callable[..., dict[str, Any]]) -> str:
+    def start(
+        self, execute: Callable[..., dict[str, Any]], *, initial: dict[str, Any] | None = None,
+    ) -> str:
         with self._lock:
             if any(job["status"] == "running" for job in self._jobs.values()):
                 raise RuntimeError("an episode is already running; stop it or wait")
@@ -105,6 +110,7 @@ class JobStore:
             cancelled = threading.Event()
             self._cancels[key] = cancelled
             self._jobs[key] = {
+                **(initial or {}),
                 "id": key, "status": "running", "turns": [], "record": None,
                 "error": None, "phase": "loading",
             }
@@ -187,6 +193,7 @@ def run_episode(
             config=loop, split="valid",
         )
         policy.reset(episode.policy_seed)
+        exploration_rng = random.Random(episode.policy_seed)
         state: ControllerState | None = episode.begin()
         assert state is not None
         fixed_tokens = episode.current_prompt().prefix_tokens
@@ -196,17 +203,23 @@ def run_episode(
             "checkpoint": request.checkpoint, "model": config.model,
             "tokenizer": tokenizer.name, "profile": profile.name,
             "context_limit": loop.context_limit_tokens,
+            "mode": request.mode, "seed": request.seed,
+            "exploration_seed": episode.policy_seed,
+            "exploration_threshold": EXPLORATION_FILL,
             "cost_note": "Simulated cache-weighted cost units; not USD or actual vLLM cache hits.",
         })
         turns: list[dict[str, Any]] = []
         while state is not None:
             if cancelled.is_set():
                 return {"phase": "cancelled", "elapsed_s": time.monotonic() - started}
-            decision = policy.decide(state)
+            decision, audit = select_decision(
+                state, policy.decide(state), mode=request.mode, rng=exploration_rng,
+            )
             publish({"phase": "waiting_for_qwen", "next_turn": len(turns) + 1})
             usage_count = len(episode.provider_usage)
             state, trace = episode.advance(decision)
             turn = asdict(trace)
+            turn.update(audit)
             turn.update({
                 "memory_tokens": trace.prompt_tokens - fixed_tokens,
                 "fixed_prompt_tokens": fixed_tokens,
@@ -222,10 +235,22 @@ def run_episode(
                 "elapsed_s": time.monotonic() - started,
             })
         record = episode.record(
-            method=policy.name, variant=meta["variant"], knob=request.checkpoint,
+            method=(
+                policy.name if request.mode == "trained"
+                else f"balanced_exploration_{meta['variant']}"
+            ),
+            variant=meta["variant"], knob=request.checkpoint,
+            extra_config={
+                "decision_mode": request.mode,
+                "exploration_threshold": EXPLORATION_FILL,
+                "exploration_seed": episode.policy_seed,
+            },
         )
         # Avoid local absolute paths/task filenames in browser metadata.
         record["task_id"] = request.task_id
+        record["decision_mode"] = request.mode
+        record["exploration_seed"] = episode.policy_seed
+        record["exploration_threshold"] = EXPLORATION_FILL
         return {
             "phase": "finished", "turns": turns, "record": record,
             "elapsed_s": time.monotonic() - started,

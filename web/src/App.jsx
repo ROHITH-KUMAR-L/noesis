@@ -15,11 +15,19 @@ const terminalLabel = (reason) => ({
   fatal_error: "Stopped: environment error",
   env_done: "Task ended without success",
 }[reason] || reason);
+const memoryActions = (turn) => Object.entries(turn.actions || {}).filter(([, action]) => action !== "keep");
+const decisionLabel = (turn) => {
+  const changed = memoryActions(turn);
+  return changed.length ? changed.map(([id, action]) => `${action.toUpperCase()} ${id}`).join(", ")
+    : turn.edit ? "KEEP items (EDIT gate)" : "KEEP history (NO_EDIT)";
+};
 
 export default function App() {
   const [meta, setMeta] = useState(null);
   const [task, setTask] = useState("");
   const [checkpoint, setCheckpoint] = useState("");
+  const [mode, setMode] = useState("trained");
+  const [seed, setSeed] = useState(0);
   const [job, setJob] = useState(null);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
@@ -44,14 +52,20 @@ export default function App() {
   }, [refresh]);
 
   useEffect(() => {
+    if (!meta) return;
     const key = window.location.hash.match(/^#episode=([a-f0-9]{32})$/)?.[1];
     if (!key) return;
     let active = true;
     api(`/api/episodes/${key}`).then((data) => {
-      if (active) { setJob(data); setSelected(data.turns.length - 1); }
+      if (active) {
+        setJob(data); setSelected(data.turns.length - 1);
+        setMode(data.mode || "trained"); setSeed(data.seed ?? 0);
+        if (data.task?.id) setTask(data.task.id);
+        if (data.checkpoint) setCheckpoint(data.checkpoint);
+      }
     }).catch((e) => active && setError(e.message));
     return () => { active = false; };
-  }, []);
+  }, [meta]);
 
   useEffect(() => {
     if (!job?.id || job.status !== "running") return;
@@ -78,14 +92,18 @@ export default function App() {
   }, [turns.length, follow]);
 
   async function start() {
+    if (!Number.isInteger(seed) || seed < 0 || seed > 2147483647) {
+      setError("Seed must be an integer between 0 and 2147483647.");
+      return;
+    }
     setStarting(true); setError(""); setJob(null); setSelected(null); setFollow(true);
     try {
       const result = await api("/api/episodes", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task_id: task, checkpoint, seed: 0 }),
+        body: JSON.stringify({ task_id: task, checkpoint, seed, mode }),
       });
       window.history.replaceState(null, "", `#episode=${result.id}`);
-      setJob({ id: result.id, status: "running", turns: [], phase: "loading" });
+      setJob({ id: result.id, status: "running", turns: [], phase: "loading", mode });
     } catch (e) { setError(e.message); }
     finally { setStarting(false); }
   }
@@ -100,6 +118,9 @@ export default function App() {
   const totalCost = turns.reduce((sum, t) => sum + (t.cost?.total_cost || 0), 0);
   const totalTokens = turns.reduce((sum, t) => sum + (t.cost ? t.prompt_tokens : 0), 0);
   const edits = turns.filter((t) => t.edit && Object.values(t.actions).some((a) => a !== "keep")).length;
+  const keepTurns = turns.filter((t) => memoryActions(t).length === 0).length;
+  const compressions = turns.reduce((n, t) => n + memoryActions(t).filter(([, a]) => a === "compress").length, 0);
+  const prunes = turns.reduce((n, t) => n + memoryActions(t).filter(([, a]) => a === "prune").length, 0);
   return (
     <main className="frame">
       <header className="masthead">
@@ -127,6 +148,16 @@ export default function App() {
                 </option>)}
               </select>
             </label>
+            <label>Decision mode
+              <select value={mode} disabled={busy} onChange={(e) => setMode(e.target.value)}>
+                <option value="trained">Trained controller (unchanged)</option>
+                <option value="balanced_exploration">Balanced exploration (50/50 rule)</option>
+              </select>
+            </label>
+            <label>Episode seed
+              <input type="number" min="0" max="2147483647" step="1" value={seed}
+                disabled={busy} onChange={(e) => setSeed(Number(e.target.value))} />
+            </label>
             <button className="primary" onClick={start} disabled={busy || !task || !checkpoint}>
               {busy ? "Episode running…" : "Run live episode"}
             </button>
@@ -134,6 +165,12 @@ export default function App() {
           </div>
           <p className="provenance">Frozen agent: <strong>{meta.model}</strong> · Controller inference:
             CPU MLP · No training or threshold tuning during this demonstration.</p>
+          {mode === "balanced_exploration" && <p className="exploration-notice">
+            <strong>Automatic demonstration rule—not learned behavior.</strong> At ≥80% prompt-budget
+            usage, choose COMPRESS or PRUNE with equal probability for one eligible older observation.
+            Otherwise use the trained controller. Masks and protected content remain enforced.
+            Neither both sampled actions nor task success is guaranteed.
+          </p>}
         </>}
       </section>
       {job && <section aria-label="Live episode">
@@ -145,6 +182,13 @@ export default function App() {
           <span className={`status ${job.record?.success ? "success" : ""}`} role="status">{job.status}</span>
         </div>
         {job.error && <p className="error" role="alert">{job.error}</p>}
+        <p className={job.mode === "balanced_exploration" ? "exploration-notice" : "provenance"}>
+          <strong>Run mode: {job.mode === "balanced_exploration" ? "Balanced exploration (automatic 50/50 rule)" : "Trained controller"}</strong>
+          {job.exploration_seed != null && <> · Episode seed {job.seed} · Effective sampling seed {job.exploration_seed}</>}
+          {job.mode === "balanced_exploration" && <> · Trigger: {Math.round((job.exploration_threshold || .8) * 100)}% of prompt budget.
+            Sampled edits are not decisions learned by the checkpoint. Identical states and seeds reproduce sampling;
+            model outputs may still vary.</>}
+        </p>
         {job.task && <div className="goal"><h3>Task goal</h3><p>{job.task.instruction}</p></div>}
         {job.initial_observation && <details open={!turns.length}><summary>Initial room observation</summary>
           <pre>{job.initial_observation}</pre></details>}
@@ -152,6 +196,9 @@ export default function App() {
           <div><dt>Completed calls</dt><dd>{turns.filter((t) => t.cost).length}</dd></div>
           <div><dt>Input tokens sent, cumulative</dt><dd>{integer(totalTokens)}</dd></div>
           <div><dt>Memory-edit turns</dt><dd>{edits}</dd></div>
+          <div><dt>KEEP-history turns</dt><dd>{keepTurns}</dd></div>
+          <div><dt>COMPRESS operations</dt><dd>{compressions}</dd></div>
+          <div><dt>PRUNE operations</dt><dd>{prunes}</dd></div>
           <div><dt>Simulated cost units</dt><dd>{totalCost.toFixed(5)}</dd></div>
         </dl>
         <p className="disclosure">Cost and cached-token estimates come from the configured prefix-cache
@@ -168,22 +215,35 @@ export default function App() {
                 onClick={() => { setSelected(i); setFollow(false); }}>
                 <strong>Turn {i + 1}</strong>
                 <span>{t.llm_text.match(/Action:\s*(.+)/i)?.[1] || (t.cost ? "No valid action" : "Prompt not sent")}</span>
-                <small>{integer(t.prompt_tokens)} tokens · {t.edit ? "EDIT gate" : "NO_EDIT"}</small>
+                <small>{integer(t.prompt_tokens)} tokens · {decisionLabel(t)}</small>
+                <small>{t.decision_source === "balanced_exploration" ? "50/50 exploration rule" : "Trained controller"}</small>
               </button>)}
             </nav>
             {current && <article className="turn-detail">
               <h3>Turn {(selected ?? turns.length - 1) + 1}</h3>
               <h4>Qwen output</h4><pre>{current.llm_text || "Not sent: full prompt exceeded the context budget."}</pre>
               <h4>ALFWorld response</h4><pre>{current.observation || "No environment step."}</pre>
-              <h4>Memory-controller decision</h4>
-              <p>{current.edit ? "EDIT gate selected. Per-item decisions are listed below."
-                : "NO_EDIT: retained the available history unchanged."}</p>
+              <h4>Executed memory decision</h4>
+              <p><strong>{decisionLabel(current)}</strong></p>
+              <p>Source: {current.decision_source === "balanced_exploration"
+                ? "Balanced exploration—automatic 50/50 rule, not learned."
+                : "Trained controller."}
+                {current.prompt_fill_before != null && <> Prompt fill before edits: {(current.prompt_fill_before * 100).toFixed(1)}%.</>}
+              </p>
+              {current.decision_source === "balanced_exploration" && <p>
+                Original trained recommendation: {current.trained_decision?.edit
+                  ? JSON.stringify(current.trained_decision.actions) : "NO_EDIT (keep history)"}.
+              </p>}
+              {current.selection_reason === "no_eligible_observation" && <p>
+                No older observation supports both valid operations; used the trained recommendation.
+              </p>}
               <p className="accounting">Full serialized input: {integer(current.total_prompt_tokens)} tokens =
                 {" "}{integer(current.fixed_prompt_tokens)} protected + {integer(current.memory_tokens)} memory.
                 {" "}Budget: {integer(job.context_limit)}.</p>
               <details><summary>Memory items and actions ({current.items.length})</summary>
                 {current.items.map((item) => <div className="memory" key={item.id}>
-                  <strong>{item.id} · {item.type} · {current.actions[item.id] || "keep"} · {item.status}</strong>
+                  <strong>{item.id} · {item.type} · {current.actions[item.id] ||
+                    (item.status === "pruned" ? "archived (not in prompt)" : "keep")} · {item.status}</strong>
                   <pre>{item.text}</pre>
                 </div>)}
               </details>

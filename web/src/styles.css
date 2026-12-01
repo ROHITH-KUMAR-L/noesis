@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, select, input { font: inherit; }
-button, select { border: 1px solid #9ba8b7; border-radius: 6px; padding: 10px 14px; background: #fff; color: #18212f; }
+button, select, input[type="number"] { border: 1px solid #9ba8b7; border-radius: 6px; padding: 10px 14px; background: #fff; color: #18212f; }
 button { cursor: pointer; }
 button:hover:not(:disabled) { background: #e2e8ee; }
 button:disabled { opacity: .55; cursor: not-allowed; }
@@ -20,6 +20,8 @@ h4 { font-size: .95rem; margin: 24px 0 8px; }
 .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin: 24px 0 16px; }
 label { display: flex; flex-direction: column; gap: 5px; font-size: .9rem; color: #35465a; }
 select { max-width: 100%; min-width: 210px; }
+input[type="number"] { width: 120px; font-variant-numeric: tabular-nums; }
+.exploration-notice { padding: 12px 16px; border: 1px solid #a87722; border-radius: 6px; background: #fff7e7; color: #5c400e; font-size: .9rem; max-width: 100ch; }
 .primary { background: #18212f; color: #fff; border-color: #18212f; font-weight: 600; }
 .primary:hover:not(:disabled) { background: #304559; }
 .provenance { font-size: .85rem; overflow-wrap: anywhere; }

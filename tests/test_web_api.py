@@ -64,6 +64,7 @@ def test_start_publish_cancel_and_no_simultaneous_environment(client, monkeypatc
     try:
         assert entered.wait(5)
         assert client.get(f"/api/episodes/{key}").json()["turns"]
+        assert client.get(f"/api/episodes/{key}").json()["mode"] == "trained"
         assert client.post("/api/episodes", json=payload).status_code == 409
         assert client.delete(f"/api/episodes/{key}").status_code == 202
     finally:

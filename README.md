@@ -47,6 +47,23 @@ after any in-flight inference call returns. Job snapshots are held in memory;
 the latest eight remain available until the server restarts. Full prompts and
 dataset observations are not written to git or uploaded by the application.
 
+### Balanced exploration (optional demonstration mode)
+
+The default **Trained controller** mode executes checkpoint decisions unchanged.
+The separate **Balanced exploration** option adds a labelled automatic rule:
+at >=80% of the full serialized prompt budget, choose the oldest eligible tool
+observation supporting both valid COMPRESS and PRUNE, then sample one operation
+with equal 50/50 probability. All other items are kept. Below the threshold, or
+when no such observation exists, use the trained recommendation unchanged.
+
+This does not retrain the model or turn random choices into learned behavior.
+Each turn shows the executed decision, its source, prompt fill, and the original
+trained recommendation. The episode seed and derived sampling seed are displayed
+and recorded. Identical states and seeds reproduce the draws; Qwen trajectories
+can still vary. Both operations and successful task completion are not guaranteed
+in any single run. These results use a separate method name and must not be
+reported as unchanged PPO benchmark results.
+
 ### Configuration
 
 The existing `.env` is read by the model client. Never commit credentials.

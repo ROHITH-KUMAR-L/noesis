@@ -113,8 +113,9 @@ def test_unknown_jobs_and_request_extras_are_rejected() -> None:
 
 
 @pytest.mark.parametrize("first_usage", [False, True])
+@pytest.mark.parametrize("mode", ["trained", "balanced_exploration"])
 def test_live_runner_uses_loaded_weights_and_cleans_up_with_missing_usage(
-    tmp_path, monkeypatch, first_usage,
+    tmp_path, monkeypatch, first_usage, mode,
 ) -> None:
     from dataclasses import replace
     torch = pytest.importorskip("torch")
@@ -157,7 +158,7 @@ def test_live_runner_uses_loaded_weights_and_cleans_up_with_missing_usage(
     save_checkpoint(path, ControllerNet(NetConfig(no_edit_bias=100)), meta)
     snapshots: list[dict[str, Any]] = []
     result = live.run_episode(
-        live.LiveRequest(task_id="valid-0000", checkpoint="trained"),
+        live.LiveRequest(task_id="valid-0000", checkpoint="trained", mode=mode),
         {"path": path}, "valid/fixture-0",
         LLMConfig("http://127.0.0.1:8001/v1", "secret", "fixture"),
         snapshots.append, threading.Event(),
@@ -166,6 +167,11 @@ def test_live_runner_uses_loaded_weights_and_cleans_up_with_missing_usage(
     assert result["record"]["success"]
     assert result["record"]["edits"] == 0
     assert result["record"]["task_id"] == "valid-0000"
+    assert result["record"]["decision_mode"] == mode
+    assert result["record"]["method"] == (
+        "ppo_cache" if mode == "trained" else "balanced_exploration_cache"
+    )
+    assert all(turn["decision_source"] == "trained_controller" for turn in result["turns"])
     assert result["turns"][-1]["provider_usage"] is None
     assert result["turns"][1]["provider_usage"] is None
     assert bool(result["turns"][0]["provider_usage"]) is first_usage

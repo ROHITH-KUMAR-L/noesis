@@ -175,13 +175,22 @@ def evaluate_actions(
 
 @torch.no_grad()
 def act(
-    net: ControllerNet, obs: Observation, *, greedy: bool, generator: torch.Generator | None
+    net: ControllerNet, obs: Observation, *, greedy: bool, generator: torch.Generator | None,
+    edit_threshold: float = 0.5,
 ) -> tuple[int, np.ndarray, float, float]:
-    """Sample (or argmax) one joint action. Returns gate, item actions, log-prob, value."""
+    """Sample (or decode) one joint action. Returns gate, item actions, log-prob, value.
+
+    Greedy decoding edits when ``p(EDIT) >= edit_threshold`` (default: argmax at
+    0.5). A lower threshold is a validation-tuned deployment choice, not a
+    retrained policy; it is recorded with every evaluated result.
+    """
+    if not 0.0 < edit_threshold <= 1.0:
+        raise ValueError("edit_threshold must be in (0, 1]")
     batch = ObsBatch.from_observations([obs]).to(next(net.parameters()).device)
     out = net(batch)
     if greedy:
-        gate = out.gate_logits.argmax(-1)
+        p_edit = torch.softmax(out.gate_logits, -1)[:, 1]
+        gate = ((p_edit >= edit_threshold) & batch.candidate.any(dim=1)).long()
         items = out.item_logits.argmax(-1)
     else:
         gate = torch.multinomial(torch.softmax(out.gate_logits, -1), 1, generator=generator)[:, 0]
@@ -231,10 +240,16 @@ def load_checkpoint(path: str | Path) -> tuple[ControllerNet, dict[str, Any]]:
 class PPOMemoryPolicy:
     """A trained controller as a ``MemoryPolicy`` (greedy by default, for evaluation)."""
 
-    def __init__(self, net: ControllerNet, *, name: str = "ppo", greedy: bool = True) -> None:
+    def __init__(
+        self, net: ControllerNet, *, name: str = "ppo", greedy: bool = True,
+        edit_threshold: float = 0.5,
+    ) -> None:
+        if not 0.0 < edit_threshold <= 1.0:
+            raise ValueError("edit_threshold must be in (0, 1]")
         self.net = net
         self.name = name
         self.greedy = greedy
+        self.edit_threshold = edit_threshold
         self._gen = torch.Generator(device=next(net.parameters()).device).manual_seed(0)
 
     def reset(self, seed: int) -> None:
@@ -244,11 +259,16 @@ class PPOMemoryPolicy:
         from memory_rl.controller.env import decision_from_arrays
 
         obs = build_observation(state)
-        gate, items, _, _ = act(self.net, obs, greedy=self.greedy, generator=self._gen)
+        gate, items, _, _ = act(
+            self.net, obs, greedy=self.greedy, generator=self._gen,
+            edit_threshold=self.edit_threshold,
+        )
         return decision_from_arrays(obs, gate, items)
 
 
-def load_policy(path: str | Path, *, greedy: bool = True) -> PPOMemoryPolicy:
+def load_policy(
+    path: str | Path, *, greedy: bool = True, edit_threshold: float = 0.5,
+) -> PPOMemoryPolicy:
     net, meta = load_checkpoint(path)
     name = f"ppo_{meta.get('variant', 'cache')}"
-    return PPOMemoryPolicy(net, name=name, greedy=greedy)
+    return PPOMemoryPolicy(net, name=name, greedy=greedy, edit_threshold=edit_threshold)

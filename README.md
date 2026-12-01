@@ -137,6 +137,9 @@ updates are not. Validation or Hub failures do not discard the saved controller.
 Direct Python invocation must explicitly pass `--resume` for an existing run.
 Incompatible config/model/tokenizer/prompt/schema changes are rejected.
 
+`run_eval --edit-threshold 0.3` lowers the greedy `p(EDIT)` boundary without
+retraining; the result label records `@t0.3`. Tune it on validation only.
+
 An ALFWorld simulator exception (for example its internal handcoded expert
 raising `IndexError`) now ends only that episode as `fatal_error`; it no longer
 aborts the update. The episode is counted as a failure.

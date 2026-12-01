@@ -109,7 +109,11 @@ def evaluate_policy(
     successes, returns, costs, edits = [], [], [], []
     episodes = run_episodes(
         episode_factories or [make_episode], task_ids,
-        lambda: PPOMemoryPolicy(policy.net, name=policy.name), progress,
+        lambda: PPOMemoryPolicy(
+            policy.net, name=policy.name, greedy=policy.greedy,
+            edit_threshold=policy.edit_threshold,
+        ),
+        progress,
     )
     for episode in episodes:
         cost_variant = sum(step_cost(t, reward.variant) for t in episode.turns)

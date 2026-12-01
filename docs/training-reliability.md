@@ -66,6 +66,17 @@ Prowl graph checks were unavailable because the checkout has no Prowl index.
 The serving script also now takes its default model from `NOESIS_LLM_MODEL`:
 an automatic restart does not silently revert the configured 14B model to 7B.
 
+## Gate threshold diagnostic
+
+Greedy deployment edits only when `p(EDIT) >= 0.5`. The sweep's training logs
+show edit-turns, but all six best checkpoints made zero edits at validation, so
+their learned edit probability sits below that argmax boundary. `--edit-threshold`
+(also `PPOMemoryPolicy(edit_threshold=...)`) lowers the boundary without
+retraining. The evaluated knob label records it, for example `best@t0.3`, and
+the value is copied through `evaluate_policy`, so a tuned threshold is never
+confused with 0.5. This is validation-time decoding selection; it does not change
+any weights. Report it as such, and choose it on `valid` only.
+
 ## ALFWorld's expert raising inside `step`
 
 Upstream ALFWorld computes a handcoded-expert diagnostic action on every step.

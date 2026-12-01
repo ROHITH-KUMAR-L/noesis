@@ -125,6 +125,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--method", help="single method (overrides config methods)")
     parser.add_argument("--knob", type=float)
     parser.add_argument("--checkpoint", help="PPO checkpoint for --method ppo")
+    parser.add_argument(
+        "--edit-threshold", dest="edit_threshold", type=float, default=0.5,
+        help="greedy gate threshold: edit when p(EDIT) >= this value (default 0.5)",
+    )
     parser.add_argument("--env")
     parser.add_argument("--llm", choices=["mock", "openai"])
     parser.add_argument("--allow-paid", action="store_true")
@@ -178,7 +182,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         profile = get_profile(profile_name)
         for method, knobs in grid.items():
             checkpoint = args.checkpoint or cfg.get("checkpoint")
-            make, knob_list = _policy_factory(method, knobs, checkpoint)
+            make, knob_list = _policy_factory(
+                method, knobs, checkpoint, args.edit_threshold
+            )
             for knob in knob_list:
                 records, _ = run_policy_on_tasks(
                     functools.partial(make, knob),
@@ -239,14 +245,18 @@ def _variant(method: str) -> str:
 
 
 def _policy_factory(
-    method: str, knobs: Sequence[Any] | None, checkpoint: str | None
+    method: str, knobs: Sequence[Any] | None, checkpoint: str | None,
+    edit_threshold: float = 0.5,
 ) -> tuple[Callable[[Any], MemoryPolicy], list[Any]]:
     if method.startswith("ppo"):
         from memory_rl.controller.policy import load_policy
 
         if not checkpoint:
             raise SystemExit("--method ppo needs --checkpoint")
-        return (lambda _knob: load_policy(checkpoint)), [Path(checkpoint).stem]
+        return (
+            lambda _knob: load_policy(checkpoint, edit_threshold=edit_threshold),
+            [f"{Path(checkpoint).stem}@t{edit_threshold:g}"],
+        )
     if method not in BASELINES:
         raise SystemExit(f"unknown method {method!r}")
     default_grid: list[Any] = list(BASELINES[method][1]) or [None]

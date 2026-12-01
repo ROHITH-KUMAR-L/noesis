@@ -209,21 +209,55 @@ are pushed; the frozen LLM never is.
 | 8 | Final evaluation (success vs modeled-cost Pareto) | No final ALFWorld test results yet; illustrative costs are not real bills |
 | 9 | Ablations, novelty re-check, report | ☐ |
 
-## Docker
+## Web demo
 
-The image is intentionally minimal: `python:3.11-slim` plus a self-contained venv, built
-in a multi-stage Dockerfile. Heavy ML dependencies (torch, vLLM, environments) are not in
-the image.
+The demo is **model-free and offline**: a deterministic scripted LLM, the toy
+`keyhunt` environment, the prefix-cache simulator and two small trained
+controllers. It needs no GPU, no vLLM and no API key, so it behaves identically
+on a laptop and on stage.
+
+```bash
+docker compose up --build        # UI + API on http://127.0.0.1:8080
+```
+
+or, without Docker:
+
+```bash
+cd web && npm ci && npm run build && cd ..
+python -m memory_rl.web --port 8000
+```
+
+What it shows, all computed live by the same harness used for evaluation:
+
+- **Episode replay** — two policies on the same task, prompt-token ledger split
+  by how the provider bills cached, written, uncached and output tokens, plus
+  the verdict (`success`, `context_overflow`, `step_limit`, `env_done`).
+- **Guided scenarios** — four measured walkthroughs: full history overflowing
+  the budget, a blind window losing a key, edits that shrink tokens but raise
+  the bill, and the token-reward controller over-editing. Regenerate after any
+  change with `python scripts/build_demo_scenarios.py`.
+- **Cache playground** — the same call sequence under `never_prune` versus
+  windowing / compaction, with the break-even visible.
+- **Results** — a measured toy comparison (three seeds, scripted LLM), labelled
+  as toy; it is not an ALFWorld result.
+
+The image is CPU-only: multi-stage build, Vite bundle built with Node and then
+discarded, CPU torch pruned of headers and tests. `checkpoints/` and `results/`
+are not mounted or baked; only the small committed `demo/` artifacts travel with
+the image, and `configs/` is mounted read-only.
+
+## Docker
 
 ```bash
 docker compose build
-docker compose run --rm app                # smoke check inside the container
-docker compose run --rm app python -m ...  # any project command
+docker compose up -d            # demo on http://127.0.0.1:8080
+docker compose run --rm app python -m memory_rl.smoke
 ```
 
-- Docker is separate from the GPU training environment; only `./configs` is mounted
-  read-only by Compose. Secrets, training results and model caches are not injected.
-- CI builds the image, runs its smoke check, and enforces a 400 MiB size budget.
+- Docker is limited to the CPU web demo; training, vLLM and the frozen LLM are
+  not in the image or Compose file.
+- CI builds the image, waits for `/api/meta`, checks `/api/scenarios`, runs the
+  smoke module, and enforces a 1.3 GiB size budget (CPU torch is the floor).
 
 ## Layout
 
@@ -232,6 +266,7 @@ pyproject.toml     packaging, ruff/mypy/pytest config
 src/memory_rl/     memory/, cost/, llm/, envs/, controller/, baselines/, evaluation/, web/
                    (plan.md §5); environment/ + answering/ are the legacy DQN QA env (tests only)
 web/               React + Vite demo UI (FastAPI backend is src/memory_rl/web/)
+demo/              committed toy policies, summary and guided scenarios for the web demo
 tests/             pytest suite; no test may be skipped to make a phase "pass"
 configs/           run configs and pricing profiles (YAML); edit these, not constants
 data/              raw/ is gitignored; never commit benchmark data

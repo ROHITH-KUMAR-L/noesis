@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Ledger, { LedgerKey } from "../components/Ledger.jsx";
 import PolicyPicker from "../components/PolicyPicker.jsx";
 import { api, describePolicy, firstLine, int, pct, usd } from "../lib.js";
-
 const REASONS = {
   success: "Solved",
   context_overflow: "Failed: context budget exceeded",
@@ -38,7 +37,24 @@ export default function Replay({ meta }) {
   const [error, setError] = useState(null);
   const [turn, setTurn] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [scenarios, setScenarios] = useState([]);
+  const [scenario, setScenario] = useState(null);
   const timer = useRef(null);
+
+  useEffect(() => {
+    api("/api/scenarios")
+      .then((data) => setScenarios(data.scenarios ?? []))
+      .catch(() => setScenarios([]));
+  }, []);
+
+  const applyScenario = (s) => {
+    setPlaying(false);
+    setScenario(s.id);
+    setTaskId(s.task_id);
+    setProfile(s.profile);
+    setLeft({ method: s.left.method, knob: s.left.knob, checkpoint: s.left.checkpoint });
+    setRight({ method: s.right.method, knob: s.right.knob, checkpoint: s.right.checkpoint });
+  };
 
   useEffect(() => {
     let live = true;
@@ -91,6 +107,23 @@ export default function Replay({ meta }) {
         from that point on, so the provider can no longer serve that part from cache and bills it again. Fewer tokens
         can still mean a bigger bill.
       </p>
+
+      {scenarios.length ? (
+        <div className="scenarios" aria-label="Guided scenarios">
+          <span className="scenarios-label">Guided demo:</span>
+          {scenarios.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`chip${scenario === s.id ? " active" : ""}`}
+              onClick={() => applyScenario(s)}
+              title={s.question}
+            >
+              {s.title}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="controls">
         <label className="field" htmlFor="task">

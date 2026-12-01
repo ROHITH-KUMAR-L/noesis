@@ -1,4 +1,5 @@
-# CPU-only web-demo container.
+# CPU-only web demo. Training and the frozen-LLM service are intentionally not
+# part of this file: they run on the remote host via scripts/training.sh.
 name: noesis
 
 services:
@@ -7,15 +8,23 @@ services:
       context: .
       dockerfile: Dockerfile
     image: noesis:0.1.0
-    command: ["python", "-m", "memory_rl.smoke"]
+    command: ["python", "-m", "memory_rl.web", "--host", "0.0.0.0", "--port", "8080"]
     init: true
     restart: "no"
     ports:
       - "127.0.0.1:8080:8080"
     networks:
       - noesis
+    # Read-only configuration. The demo policies and summary are baked into the
+    # image (demo/), so no host artifacts are required to run it.
     volumes:
       - ./configs:/app/configs:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/meta', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
 
 networks:
   noesis:

@@ -1,0 +1,2307 @@
+{
+  "split": "valid",
+  "profiles": [
+    "anthropic-sonnet-5-5",
+    "openai-gpt-5-4",
+    "openai-gpt-6-1-sol"
+  ],
+  "tasks": 60,
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "llm": "mock:scripted-keyhunt-v1",
+  "tokenizer": "tiktoken:o200k_base",
+  "git_commit": "1aedfa0",
+  "elapsed_s": 274.3,
+  "note": "toy env + mock LLM unless llm says otherwise; not an ALFWorld result",
+  "rows": [
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.032925895,
+      "cost_lo": 0.030206843499999993,
+      "cost_hi": 0.036055734625,
+      "tokens_mean": 26662.216666666667,
+      "tokens_lo": 24744.712916666667,
+      "tokens_hi": 28882.54333333333,
+      "cached_fraction": 0.5776663980801796,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 209.91416309012877,
+      "cost_per_success": 0.03292589499999999,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.032925895,
+        "1": 0.032925895,
+        "2": 0.032925895
+      }
+    },
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.02560059166666667,
+      "cost_lo": 0.024195358125000004,
+      "cost_hi": 0.027222948125000004,
+      "tokens_mean": 26662.216666666667,
+      "tokens_lo": 24744.712916666667,
+      "tokens_hi": 28882.54333333333,
+      "cached_fraction": 0.765247700710056,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 209.91416309012877,
+      "cost_per_success": 0.025600591666666676,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.02560059166666667,
+        "1": 0.02560059166666667,
+        "2": 0.02560059166666667
+      }
+    },
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.019609574999999997,
+      "cost_lo": 0.018621066041666662,
+      "cost_hi": 0.020745333416666668,
+      "tokens_mean": 26662.216666666667,
+      "tokens_lo": 24744.712916666667,
+      "tokens_hi": 28882.54333333333,
+      "cached_fraction": 0.7857686251393201,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 209.91416309012877,
+      "cost_per_success": 0.01960957499999999,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.019609574999999997,
+        "1": 0.019609574999999997,
+        "2": 0.019609574999999997
+      }
+    },
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.021197468333333327,
+      "cost_lo": 0.01968268429166667,
+      "cost_hi": 0.02293062808333333,
+      "tokens_mean": 31299.15,
+      "tokens_lo": 29129.87375,
+      "tokens_hi": 33812.64291666667,
+      "cached_fraction": 0.8025409635724932,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 0.8833333333333333,
+      "tokens_removed_per_edit": 1057.0566037735848,
+      "cost_per_success": 0.02119746833333334,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.021197468333333334,
+        "1": 0.021197468333333334,
+        "2": 0.021197468333333334
+      }
+    },
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.027037075000000004,
+      "cost_lo": 0.02537305916666667,
+      "cost_hi": 0.028962487083333335,
+      "tokens_mean": 30850.25,
+      "tokens_lo": 28668.604166666668,
+      "tokens_hi": 33385.20416666666,
+      "cached_fraction": 0.7915052012004224,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 0.9833333333333333,
+      "tokens_removed_per_edit": 991.542372881356,
+      "cost_per_success": 0.02703707500000002,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.027037075000000004,
+        "1": 0.027037075000000004,
+        "2": 0.027037075000000004
+      }
+    },
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.020544228333333338,
+      "cost_lo": 0.019233961083333334,
+      "cost_hi": 0.02202965729166666,
+      "tokens_mean": 31299.15,
+      "tokens_lo": 29129.87375,
+      "tokens_hi": 33812.64291666667,
+      "cached_fraction": 0.8112371528726285,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 0.8833333333333333,
+      "tokens_removed_per_edit": 1057.0566037735848,
+      "cost_per_success": 0.020544228333333338,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.020544228333333338,
+        "1": 0.020544228333333338,
+        "2": 0.020544228333333338
+      }
+    },
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.02358806833333333,
+      "cost_lo": 0.021375190416666665,
+      "cost_hi": 0.02620937866666666,
+      "tokens_mean": 31680.35,
+      "tokens_lo": 29451.286666666667,
+      "tokens_hi": 34272.66708333333,
+      "cached_fraction": 0.7739766132634267,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 1.25,
+      "tokens_removed_per_edit": 727.4,
+      "cost_per_success": 0.02358806833333333,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.02358806833333333,
+        "1": 0.02358806833333333,
+        "2": 0.02358806833333333
+      }
+    },
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.028704325000000006,
+      "cost_lo": 0.026599647708333337,
+      "cost_hi": 0.031100280624999997,
+      "tokens_mean": 31680.35,
+      "tokens_lo": 29451.286666666667,
+      "tokens_hi": 34272.66708333333,
+      "cached_fraction": 0.7764897378553793,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 1.25,
+      "tokens_removed_per_edit": 727.4,
+      "cost_per_success": 0.028704325000000024,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.028704325000000006,
+        "1": 0.028704325000000006,
+        "2": 0.028704325000000006
+      }
+    },
+    {
+      "method": "cadoc_rule",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.02203394833333333,
+      "cost_lo": 0.020316715166666666,
+      "cost_hi": 0.023970106791666668,
+      "tokens_mean": 31680.35,
+      "tokens_lo": 29451.286666666667,
+      "tokens_hi": 34272.66708333333,
+      "cached_fraction": 0.794416728350539,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 1.25,
+      "tokens_removed_per_edit": 727.4,
+      "cost_per_success": 0.022033948333333338,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.02203394833333333,
+        "1": 0.02203394833333333,
+        "2": 0.02203394833333333
+      }
+    },
+    {
+      "method": "full_history",
+      "variant": "-",
+      "knob": "-",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.5333333333333333,
+      "success_lo": 0.4,
+      "success_hi": 0.65,
+      "cost_mean": 0.01602814,
+      "cost_lo": 0.015623152375000001,
+      "cost_hi": 0.01641460770833333,
+      "tokens_mean": 26826.666666666668,
+      "tokens_lo": 25723.259583333336,
+      "tokens_hi": 27894.557916666665,
+      "cached_fraction": 0.8346228876739563,
+      "llm_calls_mean": 8.416666666666666,
+      "edits_mean": 0.0,
+      "tokens_removed_per_edit": 0.0,
+      "cost_per_success": 0.030052762499999993,
+      "terminal_reasons": {
+        "context_overflow": 84,
+        "success": 96
+      },
+      "per_seed_success": {
+        "0": 0.5333333333333333,
+        "1": 0.5333333333333333,
+        "2": 0.5333333333333333
+      },
+      "per_seed_cost": {
+        "0": 0.01602814,
+        "1": 0.01602814,
+        "2": 0.01602814
+      }
+    },
+    {
+      "method": "full_history",
+      "variant": "-",
+      "knob": "-",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.5333333333333333,
+      "success_lo": 0.4,
+      "success_hi": 0.65,
+      "cost_mean": 0.02187501666666667,
+      "cost_lo": 0.021233106249999995,
+      "cost_hi": 0.022477810833333334,
+      "tokens_mean": 26826.666666666668,
+      "tokens_lo": 25723.259583333336,
+      "tokens_hi": 27894.557916666665,
+      "cached_fraction": 0.8157455268389662,
+      "llm_calls_mean": 8.416666666666666,
+      "edits_mean": 0.0,
+      "tokens_removed_per_edit": 0.0,
+      "cost_per_success": 0.04101565624999999,
+      "terminal_reasons": {
+        "context_overflow": 84,
+        "success": 96
+      },
+      "per_seed_success": {
+        "0": 0.5333333333333333,
+        "1": 0.5333333333333333,
+        "2": 0.5333333333333333
+      },
+      "per_seed_cost": {
+        "0": 0.02187501666666667,
+        "1": 0.02187501666666667,
+        "2": 0.02187501666666667
+      }
+    },
+    {
+      "method": "full_history",
+      "variant": "-",
+      "knob": "-",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.5333333333333333,
+      "success_lo": 0.4,
+      "success_hi": 0.65,
+      "cost_mean": 0.01602814,
+      "cost_lo": 0.015623152375000001,
+      "cost_hi": 0.01641460770833333,
+      "tokens_mean": 26826.666666666668,
+      "tokens_lo": 25723.259583333336,
+      "tokens_hi": 27894.557916666665,
+      "cached_fraction": 0.8346228876739563,
+      "llm_calls_mean": 8.416666666666666,
+      "edits_mean": 0.0,
+      "tokens_removed_per_edit": 0.0,
+      "cost_per_success": 0.030052762499999993,
+      "terminal_reasons": {
+        "context_overflow": 84,
+        "success": 96
+      },
+      "per_seed_success": {
+        "0": 0.5333333333333333,
+        "1": 0.5333333333333333,
+        "2": 0.5333333333333333
+      },
+      "per_seed_cost": {
+        "0": 0.01602814,
+        "1": 0.01602814,
+        "2": 0.01602814
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "0",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.022859978333333326,
+      "cost_lo": 0.021372391624999997,
+      "cost_hi": 0.024614951833333332,
+      "tokens_mean": 22635.85,
+      "tokens_lo": 21209.000833333335,
+      "tokens_hi": 24288.749583333334,
+      "cached_fraction": 0.6804191875572009,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 319.362660944206,
+      "cost_per_success": 0.022859978333333315,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.02285997833333333,
+        "1": 0.02285997833333333,
+        "2": 0.02285997833333333
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "0",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.022720275000000005,
+      "cost_lo": 0.02153693145833334,
+      "cost_hi": 0.02409349041666667,
+      "tokens_mean": 22635.85,
+      "tokens_lo": 21209.000833333335,
+      "tokens_hi": 24288.749583333334,
+      "cached_fraction": 0.7602807051645951,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 319.362660944206,
+      "cost_per_success": 0.022720274999999995,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.022720275000000005,
+        "1": 0.022720275000000005,
+        "2": 0.022720275000000005
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "0",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.01752057833333333,
+      "cost_lo": 0.016688937125,
+      "cost_hi": 0.018484250083333334,
+      "tokens_mean": 22635.85,
+      "tokens_lo": 21209.000833333335,
+      "tokens_hi": 24288.749583333334,
+      "cached_fraction": 0.7787035462183513,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 319.362660944206,
+      "cost_per_success": 0.017520578333333335,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.01752057833333333,
+        "1": 0.01752057833333333,
+        "2": 0.01752057833333333
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.022859978333333326,
+      "cost_lo": 0.021372391624999997,
+      "cost_hi": 0.024614951833333332,
+      "tokens_mean": 22635.85,
+      "tokens_lo": 21209.000833333335,
+      "tokens_hi": 24288.749583333334,
+      "cached_fraction": 0.6804191875572009,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 319.362660944206,
+      "cost_per_success": 0.022859978333333315,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.02285997833333333,
+        "1": 0.02285997833333333,
+        "2": 0.02285997833333333
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.022720275000000005,
+      "cost_lo": 0.02153693145833334,
+      "cost_hi": 0.02409349041666667,
+      "tokens_mean": 22635.85,
+      "tokens_lo": 21209.000833333335,
+      "tokens_hi": 24288.749583333334,
+      "cached_fraction": 0.7602807051645951,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 319.362660944206,
+      "cost_per_success": 0.022720274999999995,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.022720275000000005,
+        "1": 0.022720275000000005,
+        "2": 0.022720275000000005
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.01752057833333333,
+      "cost_lo": 0.016688937125,
+      "cost_hi": 0.018484250083333334,
+      "tokens_mean": 22635.85,
+      "tokens_lo": 21209.000833333335,
+      "tokens_hi": 24288.749583333334,
+      "cached_fraction": 0.7787035462183513,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 7.766666666666667,
+      "tokens_removed_per_edit": 319.362660944206,
+      "cost_per_success": 0.017520578333333335,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.01752057833333333,
+        "1": 0.01752057833333333,
+        "2": 0.01752057833333333
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.027829485,
+      "cost_lo": 0.025913756749999996,
+      "cost_hi": 0.030068514,
+      "tokens_mean": 25116.516666666666,
+      "tokens_lo": 23525.083333333336,
+      "tokens_hi": 26963.696666666667,
+      "cached_fraction": 0.6336574007409467,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 6.766666666666667,
+      "tokens_removed_per_edit": 299.35714285714283,
+      "cost_per_success": 0.027829484999999987,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.027829485,
+        "1": 0.027829485,
+        "2": 0.027829485
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.028945941666666666,
+      "cost_lo": 0.02727444458333334,
+      "cost_hi": 0.030890422916666667,
+      "tokens_mean": 25116.516666666666,
+      "tokens_lo": 23525.083333333336,
+      "tokens_hi": 26963.696666666667,
+      "cached_fraction": 0.6847658678784412,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 6.766666666666667,
+      "tokens_removed_per_edit": 299.35714285714283,
+      "cost_per_success": 0.028945941666666662,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.028945941666666666,
+        "1": 0.028945941666666666,
+        "2": 0.028945941666666666
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.023665525,
+      "cost_lo": 0.022330296041666663,
+      "cost_hi": 0.025203359374999998,
+      "tokens_mean": 25116.516666666666,
+      "tokens_lo": 23525.083333333336,
+      "tokens_hi": 26963.696666666667,
+      "cached_fraction": 0.7027347874008537,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 6.766666666666667,
+      "tokens_removed_per_edit": 299.35714285714283,
+      "cost_per_success": 0.023665525,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.023665524999999996,
+        "1": 0.023665524999999996,
+        "2": 0.023665524999999996
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.031174068333333325,
+      "cost_lo": 0.02883651395833333,
+      "cost_hi": 0.03388576579166666,
+      "tokens_mean": 27142.35,
+      "tokens_lo": 25371.162500000002,
+      "tokens_hi": 29186.210416666665,
+      "cached_fraction": 0.6127668876620238,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 5.766666666666667,
+      "tokens_removed_per_edit": 327.8728323699422,
+      "cost_per_success": 0.031174068333333322,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.031174068333333325,
+        "1": 0.031174068333333325,
+        "2": 0.031174068333333325
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.033324124999999996,
+      "cost_lo": 0.03115485270833333,
+      "cost_hi": 0.03584472145833333,
+      "tokens_mean": 27142.35,
+      "tokens_lo": 25371.162500000002,
+      "tokens_hi": 29186.210416666665,
+      "cached_fraction": 0.6448962599038035,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 5.766666666666667,
+      "tokens_removed_per_edit": 327.8728323699422,
+      "cost_per_success": 0.03332412500000001,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.033324125,
+        "1": 0.033324125,
+        "2": 0.033324125
+      }
+    },
+    {
+      "method": "obs_masking",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.028013388333333333,
+      "cost_lo": 0.026175938625,
+      "cost_hi": 0.03013503870833333,
+      "tokens_mean": 27142.35,
+      "tokens_lo": 25371.162500000002,
+      "tokens_hi": 29186.210416666665,
+      "cached_fraction": 0.6612870047484221,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 5.766666666666667,
+      "tokens_removed_per_edit": 327.8728323699422,
+      "cost_per_success": 0.02801338833333332,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.028013388333333333,
+        "1": 0.028013388333333333,
+        "2": 0.028013388333333333
+      }
+    },
+    {
+      "method": "random",
+      "variant": "-",
+      "knob": "0.1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.7222222222222221,
+      "success_lo": 0.627777777777778,
+      "success_hi": 0.8111111111111111,
+      "cost_mean": 0.018592172777777773,
+      "cost_lo": 0.017736614541666668,
+      "cost_hi": 0.019488732833333324,
+      "tokens_mean": 29155.461111111108,
+      "tokens_lo": 27382.458194444447,
+      "tokens_hi": 31070.488749999997,
+      "cached_fraction": 0.8200361929526068,
+      "llm_calls_mean": 9.35,
+      "edits_mean": 0.8722222222222222,
+      "tokens_removed_per_edit": 615.1337579617834,
+      "cost_per_success": 0.025743008461538465,
+      "terminal_reasons": {
+        "success": 130,
+        "context_overflow": 49,
+        "step_limit": 1
+      },
+      "per_seed_success": {
+        "0": 0.6666666666666666,
+        "1": 0.75,
+        "2": 0.75
+      },
+      "per_seed_cost": {
+        "0": 0.018271861666666663,
+        "1": 0.018876521666666663,
+        "2": 0.018628134999999997
+      }
+    },
+    {
+      "method": "random",
+      "variant": "-",
+      "knob": "0.1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.7222222222222221,
+      "success_lo": 0.627777777777778,
+      "success_hi": 0.8111111111111111,
+      "cost_mean": 0.024935452777777787,
+      "cost_lo": 0.02373230368055556,
+      "cost_hi": 0.026231878263888897,
+      "tokens_mean": 29155.461111111108,
+      "tokens_lo": 27382.458194444447,
+      "tokens_hi": 31070.488749999997,
+      "cached_fraction": 0.8015147914922742,
+      "llm_calls_mean": 9.35,
+      "edits_mean": 0.8722222222222222,
+      "tokens_removed_per_edit": 615.1337579617834,
+      "cost_per_success": 0.03452601153846156,
+      "terminal_reasons": {
+        "success": 130,
+        "context_overflow": 49,
+        "step_limit": 1
+      },
+      "per_seed_success": {
+        "0": 0.6666666666666666,
+        "1": 0.75,
+        "2": 0.75
+      },
+      "per_seed_cost": {
+        "0": 0.02452124166666667,
+        "1": 0.025287008333333336,
+        "2": 0.024998108333333335
+      }
+    },
+    {
+      "method": "random",
+      "variant": "-",
+      "knob": "0.1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.7222222222222221,
+      "success_lo": 0.627777777777778,
+      "success_hi": 0.8111111111111111,
+      "cost_mean": 0.018520932777777777,
+      "cost_lo": 0.01768020081944445,
+      "cost_hi": 0.019414148555555552,
+      "tokens_mean": 29155.461111111108,
+      "tokens_lo": 27382.458194444447,
+      "tokens_hi": 31070.488749999997,
+      "cached_fraction": 0.8210542983847318,
+      "llm_calls_mean": 9.35,
+      "edits_mean": 0.8722222222222222,
+      "tokens_removed_per_edit": 615.1337579617834,
+      "cost_per_success": 0.025644368461538457,
+      "terminal_reasons": {
+        "success": 130,
+        "context_overflow": 49,
+        "step_limit": 1
+      },
+      "per_seed_success": {
+        "0": 0.6666666666666666,
+        "1": 0.75,
+        "2": 0.75
+      },
+      "per_seed_cost": {
+        "0": 0.018202901666666663,
+        "1": 0.018804321666666665,
+        "2": 0.018555575
+      }
+    },
+    {
+      "method": "random",
+      "variant": "-",
+      "knob": "0.3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.7277777777777779,
+      "success_lo": 0.6444444444444444,
+      "success_hi": 0.8055555555555555,
+      "cost_mean": 0.02279677,
+      "cost_lo": 0.021384650652777774,
+      "cost_hi": 0.024285594152777774,
+      "tokens_mean": 31718.122222222228,
+      "tokens_lo": 29408.75708333333,
+      "tokens_hi": 34237.48138888889,
+      "cached_fraction": 0.7901872431147844,
+      "llm_calls_mean": 10.883333333333333,
+      "edits_mean": 2.861111111111111,
+      "tokens_removed_per_edit": 557.1281553398059,
+      "cost_per_success": 0.031323806106870224,
+      "terminal_reasons": {
+        "success": 131,
+        "step_limit": 32,
+        "context_overflow": 17
+      },
+      "per_seed_success": {
+        "0": 0.7166666666666667,
+        "1": 0.75,
+        "2": 0.7166666666666667
+      },
+      "per_seed_cost": {
+        "0": 0.02327429666666666,
+        "1": 0.022816118333333333,
+        "2": 0.022299894999999997
+      }
+    },
+    {
+      "method": "random",
+      "variant": "-",
+      "knob": "0.3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.7277777777777779,
+      "success_lo": 0.6444444444444444,
+      "success_hi": 0.8055555555555555,
+      "cost_mean": 0.029628022222222224,
+      "cost_lo": 0.02775942027777778,
+      "cost_hi": 0.03165749,
+      "tokens_mean": 31718.122222222228,
+      "tokens_lo": 29408.75708333333,
+      "tokens_hi": 34237.48138888889,
+      "cached_fraction": 0.7727401545068346,
+      "llm_calls_mean": 10.883333333333333,
+      "edits_mean": 2.861111111111111,
+      "tokens_removed_per_edit": 557.1281553398059,
+      "cost_per_success": 0.04071025954198475,
+      "terminal_reasons": {
+        "success": 131,
+        "step_limit": 32,
+        "context_overflow": 17
+      },
+      "per_seed_success": {
+        "0": 0.7166666666666667,
+        "1": 0.75,
+        "2": 0.7166666666666667
+      },
+      "per_seed_cost": {
+        "0": 0.030243933333333337,
+        "1": 0.02976389166666667,
+        "2": 0.02887624166666667
+      }
+    },
+    {
+      "method": "random",
+      "variant": "-",
+      "knob": "0.3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.7277777777777779,
+      "success_lo": 0.6444444444444444,
+      "success_hi": 0.8055555555555555,
+      "cost_mean": 0.022440716666666662,
+      "cost_lo": 0.021068962861111106,
+      "cost_hi": 0.02388950208333333,
+      "tokens_mean": 31718.122222222228,
+      "tokens_lo": 29408.75708333333,
+      "tokens_hi": 34237.48138888889,
+      "cached_fraction": 0.7948645551736809,
+      "llm_calls_mean": 10.883333333333333,
+      "edits_mean": 2.861111111111111,
+      "tokens_removed_per_edit": 557.1281553398059,
+      "cost_per_success": 0.03083457251908397,
+      "terminal_reasons": {
+        "success": 131,
+        "step_limit": 32,
+        "context_overflow": 17
+      },
+      "per_seed_success": {
+        "0": 0.7166666666666667,
+        "1": 0.75,
+        "2": 0.7166666666666667
+      },
+      "per_seed_cost": {
+        "0": 0.022927176666666667,
+        "1": 0.02254935833333333,
+        "2": 0.021845615
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.016201063333333335,
+      "cost_lo": 0.015902305624999998,
+      "cost_hi": 0.016545948,
+      "tokens_mean": 28815.633333333335,
+      "tokens_lo": 27657.032916666667,
+      "tokens_hi": 30139.723749999997,
+      "cached_fraction": 0.8707588126352709,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 11.766666666666667,
+      "tokens_removed_per_edit": 349.0240793201133,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.016201063333333335,
+        "1": 0.016201063333333335,
+        "2": 0.016201063333333335
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.024092933333333337,
+      "cost_lo": 0.023476004583333338,
+      "cost_hi": 0.024820994166666676,
+      "tokens_mean": 28815.633333333335,
+      "tokens_lo": 27657.032916666667,
+      "tokens_hi": 30139.723749999997,
+      "cached_fraction": 0.8408768851167595,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 11.766666666666667,
+      "tokens_removed_per_edit": 349.0240793201133,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.024092933333333337,
+        "1": 0.024092933333333337,
+        "2": 0.024092933333333337
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "1",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.016081063333333333,
+      "cost_lo": 0.015782305624999996,
+      "cost_hi": 0.016425948000000003,
+      "tokens_mean": 28815.633333333335,
+      "tokens_lo": 27657.032916666667,
+      "tokens_hi": 30139.723749999997,
+      "cached_fraction": 0.8724939818547571,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 11.766666666666667,
+      "tokens_removed_per_edit": 349.0240793201133,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.016081063333333333,
+        "1": 0.016081063333333333,
+        "2": 0.016081063333333333
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.02127370166666666,
+      "cost_lo": 0.020908313416666668,
+      "cost_hi": 0.021679022916666665,
+      "tokens_mean": 33900.15,
+      "tokens_lo": 32463.51541666667,
+      "tokens_hi": 35562.706249999996,
+      "cached_fraction": 0.8312873738513448,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 10.766666666666667,
+      "tokens_removed_per_edit": 366.3018575851393,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.02127370166666666,
+        "1": 0.02127370166666666,
+        "2": 0.02127370166666666
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.029747725000000006,
+      "cost_lo": 0.029010228958333335,
+      "cost_hi": 0.030580316458333336,
+      "tokens_mean": 33900.15,
+      "tokens_lo": 32463.51541666667,
+      "tokens_hi": 35562.706249999996,
+      "cached_fraction": 0.8028597710236287,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 10.766666666666667,
+      "tokens_removed_per_edit": 366.3018575851393,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.029747725000000006,
+        "1": 0.029747725000000006,
+        "2": 0.029747725000000006
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "2",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.021153701666666667,
+      "cost_lo": 0.020788313416666662,
+      "cost_hi": 0.02155902291666666,
+      "tokens_mean": 33900.15,
+      "tokens_lo": 32463.51541666667,
+      "tokens_hi": 35562.706249999996,
+      "cached_fraction": 0.8327622935788387,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 10.766666666666667,
+      "tokens_removed_per_edit": 366.3018575851393,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.021153701666666667,
+        "1": 0.021153701666666667,
+        "2": 0.021153701666666667
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.031096738333333332,
+      "cost_lo": 0.03064717154166666,
+      "cost_hi": 0.031591652166666664,
+      "tokens_mean": 37223.38333333333,
+      "tokens_lo": 35640.55791666667,
+      "tokens_hi": 39074.87833333333,
+      "cached_fraction": 0.7426192227734986,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 9.766666666666667,
+      "tokens_removed_per_edit": 353.59215017064844,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.031096738333333332,
+        "1": 0.031096738333333332,
+        "2": 0.031096738333333332
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.039701958333333336,
+      "cost_lo": 0.038872337916666666,
+      "cost_hi": 0.04063188562500001,
+      "tokens_mean": 37223.38333333333,
+      "tokens_lo": 35640.55791666667,
+      "tokens_hi": 39074.87833333333,
+      "cached_fraction": 0.7155358885073585,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 9.766666666666667,
+      "tokens_removed_per_edit": 353.59215017064844,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.039701958333333336,
+        "1": 0.039701958333333336,
+        "2": 0.039701958333333336
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "3",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.0,
+      "success_lo": 0.0,
+      "success_hi": 0.0,
+      "cost_mean": 0.030914338333333333,
+      "cost_lo": 0.030464771541666665,
+      "cost_hi": 0.031409252166666665,
+      "tokens_mean": 37223.38333333333,
+      "tokens_lo": 35640.55791666667,
+      "tokens_hi": 39074.87833333333,
+      "cached_fraction": 0.7446609501285706,
+      "llm_calls_mean": 13.766666666666667,
+      "edits_mean": 9.766666666666667,
+      "tokens_removed_per_edit": 353.59215017064844,
+      "cost_per_success": Infinity,
+      "terminal_reasons": {
+        "step_limit": 180
+      },
+      "per_seed_success": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "per_seed_cost": {
+        "0": 0.030914338333333333,
+        "1": 0.030914338333333333,
+        "2": 0.030914338333333333
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "4",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.3,
+      "success_lo": 0.18333333333333332,
+      "success_hi": 0.4166666666666667,
+      "cost_mean": 0.03309528833333333,
+      "cost_lo": 0.030641155,
+      "cost_hi": 0.035512724333333336,
+      "tokens_mean": 37512.683333333334,
+      "tokens_lo": 34335.719999999994,
+      "tokens_hi": 40917.54625,
+      "cached_fraction": 0.7172787337260598,
+      "llm_calls_mean": 12.566666666666666,
+      "edits_mean": 7.566666666666666,
+      "tokens_removed_per_edit": 364.97136563876654,
+      "cost_per_success": 0.11031762777777777,
+      "terminal_reasons": {
+        "step_limit": 126,
+        "success": 54
+      },
+      "per_seed_success": {
+        "0": 0.3,
+        "1": 0.3,
+        "2": 0.3
+      },
+      "per_seed_cost": {
+        "0": 0.033095288333333334,
+        "1": 0.033095288333333334,
+        "2": 0.033095288333333334
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "4",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.3,
+      "success_lo": 0.18333333333333332,
+      "success_hi": 0.4166666666666667,
+      "cost_mean": 0.04110065833333333,
+      "cost_lo": 0.03801145479166666,
+      "cost_hi": 0.04418614625,
+      "tokens_mean": 37512.683333333334,
+      "tokens_lo": 34335.719999999994,
+      "tokens_hi": 40917.54625,
+      "cached_fraction": 0.6932979556692159,
+      "llm_calls_mean": 12.566666666666666,
+      "edits_mean": 7.566666666666666,
+      "tokens_removed_per_edit": 364.97136563876654,
+      "cost_per_success": 0.13700219444444445,
+      "terminal_reasons": {
+        "step_limit": 126,
+        "success": 54
+      },
+      "per_seed_success": {
+        "0": 0.3,
+        "1": 0.3,
+        "2": 0.3
+      },
+      "per_seed_cost": {
+        "0": 0.04110065833333333,
+        "1": 0.04110065833333333,
+        "2": 0.04110065833333333
+      }
+    },
+    {
+      "method": "sliding_window",
+      "variant": "-",
+      "knob": "4",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 0.3,
+      "success_lo": 0.18333333333333332,
+      "success_hi": 0.4166666666666667,
+      "cost_mean": 0.032950328333333334,
+      "cost_lo": 0.030510806999999997,
+      "cost_hi": 0.03535320433333333,
+      "tokens_mean": 37512.683333333334,
+      "tokens_lo": 34335.719999999994,
+      "tokens_hi": 40917.54625,
+      "cached_fraction": 0.7188888558136559,
+      "llm_calls_mean": 12.566666666666666,
+      "edits_mean": 7.566666666666666,
+      "tokens_removed_per_edit": 364.97136563876654,
+      "cost_per_success": 0.10983442777777777,
+      "terminal_reasons": {
+        "step_limit": 126,
+        "success": 54
+      },
+      "per_seed_success": {
+        "0": 0.3,
+        "1": 0.3,
+        "2": 0.3
+      },
+      "per_seed_cost": {
+        "0": 0.032950328333333334,
+        "1": 0.032950328333333334,
+        "2": 0.032950328333333334
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "2500",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.02012719,
+      "cost_lo": 0.018924342208333327,
+      "cost_hi": 0.02151505729166666,
+      "tokens_mean": 22022.366666666665,
+      "tokens_lo": 20730.783333333333,
+      "tokens_hi": 23487.810833333333,
+      "cached_fraction": 0.7220606020243056,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 6.65,
+      "tokens_removed_per_edit": 388.4486215538847,
+      "cost_per_success": 0.020127190000000007,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.02012719,
+        "1": 0.02012719,
+        "2": 0.02012719
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "2500",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.02282336666666667,
+      "cost_lo": 0.021698888750000003,
+      "cost_hi": 0.024116242291666666,
+      "tokens_mean": 22022.366666666665,
+      "tokens_lo": 20730.783333333333,
+      "tokens_hi": 23487.810833333333,
+      "cached_fraction": 0.7484269780268847,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 6.65,
+      "tokens_removed_per_edit": 388.4486215538847,
+      "cost_per_success": 0.022823366666666685,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.02282336666666667,
+        "1": 0.02282336666666667,
+        "2": 0.02282336666666667
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "2500",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.017192149999999996,
+      "cost_lo": 0.01641924320833333,
+      "cost_hi": 0.01808833754166667,
+      "tokens_mean": 22022.366666666665,
+      "tokens_lo": 20730.783333333333,
+      "tokens_hi": 23487.810833333333,
+      "cached_fraction": 0.7775920238666447,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 6.65,
+      "tokens_removed_per_edit": 388.4486215538847,
+      "cost_per_success": 0.01719214999999999,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.01719215,
+        "1": 0.01719215,
+        "2": 0.01719215
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "3000",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.018634671666666665,
+      "cost_lo": 0.017641373874999998,
+      "cost_hi": 0.01978723516666667,
+      "tokens_mean": 23979.183333333334,
+      "tokens_lo": 22535.215416666666,
+      "tokens_hi": 25642.393333333333,
+      "cached_fraction": 0.7740762647601983,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 2.8833333333333333,
+      "tokens_removed_per_edit": 730.1734104046243,
+      "cost_per_success": 0.018634671666666654,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.018634671666666665,
+        "1": 0.018634671666666665,
+        "2": 0.018634671666666665
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "3000",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.023645008333333332,
+      "cost_lo": 0.022447625000000002,
+      "cost_hi": 0.025018228125000003,
+      "tokens_mean": 23979.183333333334,
+      "tokens_lo": 22535.215416666666,
+      "tokens_hi": 25642.393333333333,
+      "cached_fraction": 0.7627949520104591,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 2.8833333333333333,
+      "tokens_removed_per_edit": 730.1734104046243,
+      "cost_per_success": 0.023645008333333353,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.023645008333333332,
+        "1": 0.023645008333333332,
+        "2": 0.023645008333333332
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "3000",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.017720831666666666,
+      "cost_lo": 0.016884147,
+      "cost_hi": 0.01868138458333333,
+      "tokens_mean": 23979.183333333334,
+      "tokens_lo": 22535.215416666666,
+      "tokens_hi": 25642.393333333333,
+      "cached_fraction": 0.7899553154089901,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 2.8833333333333333,
+      "tokens_removed_per_edit": 730.1734104046243,
+      "cost_per_success": 0.017720831666666662,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.017720831666666666,
+        "1": 0.017720831666666666,
+        "2": 0.017720831666666666
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "3500",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.018442921666666667,
+      "cost_lo": 0.01749454925,
+      "cost_hi": 0.01955158333333333,
+      "tokens_mean": 26082.483333333334,
+      "tokens_lo": 24447.246666666666,
+      "tokens_hi": 27908.054166666665,
+      "cached_fraction": 0.7987180412908025,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 1.6166666666666667,
+      "tokens_removed_per_edit": 1244.298969072165,
+      "cost_per_success": 0.018442921666666667,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.018442921666666667,
+        "1": 0.018442921666666667,
+        "2": 0.018442921666666667
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "3500",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.024208858333333336,
+      "cost_lo": 0.022960803125000005,
+      "cost_hi": 0.02564164104166667,
+      "tokens_mean": 26082.483333333334,
+      "tokens_lo": 24447.246666666666,
+      "tokens_hi": 27908.054166666665,
+      "cached_fraction": 0.7812753003452508,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 1.6166666666666667,
+      "tokens_removed_per_edit": 1244.298969072165,
+      "cost_per_success": 0.02420885833333332,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.024208858333333336,
+        "1": 0.024208858333333336,
+        "2": 0.024208858333333336
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "3500",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.018069921666666666,
+      "cost_lo": 0.017205251125000005,
+      "cost_hi": 0.019077407625,
+      "tokens_mean": 26082.483333333334,
+      "tokens_lo": 24447.246666666666,
+      "tokens_hi": 27908.054166666665,
+      "cached_fraction": 0.8046767019244716,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 1.6166666666666667,
+      "tokens_removed_per_edit": 1244.298969072165,
+      "cost_per_success": 0.01806992166666667,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.018069921666666666,
+        "1": 0.018069921666666666,
+        "2": 0.018069921666666666
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "4000",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "anthropic-sonnet-5-5",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.01840796,
+      "cost_lo": 0.017466947041666663,
+      "cost_hi": 0.019485314499999993,
+      "tokens_mean": 28043.666666666668,
+      "tokens_lo": 26463.716666666667,
+      "tokens_hi": 29865.005416666667,
+      "cached_fraction": 0.8162276687546802,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 0.9333333333333333,
+      "tokens_removed_per_edit": 1782.1785714285713,
+      "cost_per_success": 0.018407959999999994,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.01840796,
+        "1": 0.01840796,
+        "2": 0.01840796
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "4000",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-5-4",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.024734216666666673,
+      "cost_lo": 0.02345884833333334,
+      "cost_hi": 0.026191438124999997,
+      "tokens_mean": 28043.666666666668,
+      "tokens_lo": 26463.716666666667,
+      "tokens_hi": 29865.005416666667,
+      "cached_fraction": 0.7960157373619712,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 0.9333333333333333,
+      "tokens_removed_per_edit": 1782.1785714285713,
+      "cost_per_success": 0.024734216666666666,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.024734216666666666,
+        "1": 0.024734216666666666,
+        "2": 0.024734216666666666
+      }
+    },
+    {
+      "method": "threshold_compaction",
+      "variant": "-",
+      "knob": "4000",
+      "env": "toy-keyhunt",
+      "split": "valid",
+      "pricing_profile": "openai-gpt-6-1-sol",
+      "episodes": 180,
+      "tasks": 60,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "success_mean": 1.0,
+      "success_lo": 1.0,
+      "success_hi": 1.0,
+      "cost_mean": 0.01824843999999999,
+      "cost_lo": 0.017347074125,
+      "cost_hi": 0.019266891624999994,
+      "tokens_mean": 28043.666666666668,
+      "tokens_lo": 26463.716666666667,
+      "tokens_hi": 29865.005416666667,
+      "cached_fraction": 0.818597782030405,
+      "llm_calls_mean": 9.766666666666667,
+      "edits_mean": 0.9333333333333333,
+      "tokens_removed_per_edit": 1782.1785714285713,
+      "cost_per_success": 0.01824844,
+      "terminal_reasons": {
+        "success": 180
+      },
+      "per_seed_success": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0
+      },
+      "per_seed_cost": {
+        "0": 0.01824843999999999,
+        "1": 0.01824843999999999,
+        "2": 0.01824843999999999
+      }
+    }
+  ]
+}

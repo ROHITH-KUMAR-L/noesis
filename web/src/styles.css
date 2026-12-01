@@ -82,6 +82,16 @@ button, select, input { font: inherit; color: inherit; }
 .btn.ghost { background: transparent; color: var(--ink); }
 .btn:disabled { opacity: 0.45; cursor: default; }
 
+/* --- guided scenarios -------------------------------------------------------- */
+.scenarios { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.scenarios-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+.chip {
+  border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink-2);
+  border-radius: 999px; padding: 6px 12px; font-size: 0.85rem; cursor: pointer;
+}
+.chip:hover { border-color: var(--ink); color: var(--ink); }
+.chip.active { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+
 /* --- replay ------------------------------------------------------------------ */
 .duel { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 @media (max-width: 960px) { .duel { grid-template-columns: 1fr; } }

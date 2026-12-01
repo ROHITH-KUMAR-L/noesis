@@ -8,6 +8,7 @@ module validates them and never supplies a default price.
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -18,8 +19,26 @@ import yaml
 CacheMode = Literal["automatic", "breakpoint"]
 _MODES: tuple[str, ...] = ("automatic", "breakpoint")
 
-#: Repository default location of the pricing profiles.
-DEFAULT_PRICING_DIR = Path(__file__).resolve().parents[3] / "configs" / "pricing"
+
+def config_dir() -> Path:
+    """``NOESIS_CONFIG_DIR`` if set, else the repository's ``configs/``.
+
+    An installed (non-editable) package cannot find the repository by walking
+    parents, so containers and wheel installs point at the mount explicitly.
+    """
+    override = os.environ.get("NOESIS_CONFIG_DIR")
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[3] / "configs"
+
+
+def pricing_dir() -> Path:
+    """Resolved at call time so ``NOESIS_CONFIG_DIR`` works for installed packages."""
+    return config_dir() / "pricing"
+
+
+#: Import-time snapshot, kept for callers that want the default path.
+DEFAULT_PRICING_DIR = config_dir() / "pricing"
 
 
 class PricingError(ValueError):
@@ -157,10 +176,10 @@ def load_profile(path: str | Path) -> PricingProfile:
     return profile_from_mapping(data)
 
 
-def available_profiles(directory: str | Path = DEFAULT_PRICING_DIR) -> dict[str, PricingProfile]:
+def available_profiles(directory: str | Path | None = None) -> dict[str, PricingProfile]:
     """All profiles in a directory, keyed by name (illustrative ones included)."""
     profiles: dict[str, PricingProfile] = {}
-    for path in sorted(Path(directory).glob("*.yaml")):
+    for path in sorted(Path(directory or pricing_dir()).glob("*.yaml")):
         profile = load_profile(path)
         if profile.name in profiles:
             raise PricingError(f"duplicate pricing profile name {profile.name!r} in {directory}")
@@ -168,11 +187,12 @@ def available_profiles(directory: str | Path = DEFAULT_PRICING_DIR) -> dict[str,
     return profiles
 
 
-def get_profile(name: str, directory: str | Path = DEFAULT_PRICING_DIR) -> PricingProfile:
+def get_profile(name: str, directory: str | Path | None = None) -> PricingProfile:
     profiles = available_profiles(directory)
     try:
         return profiles[name]
     except KeyError as exc:
         raise PricingError(
-            f"unknown pricing profile {name!r}; available: {sorted(profiles)}"
+            f"unknown pricing profile {name!r} in {directory or pricing_dir()}; "
+            f"available: {sorted(profiles)}"
         ) from exc

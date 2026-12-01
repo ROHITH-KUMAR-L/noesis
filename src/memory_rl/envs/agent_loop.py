@@ -21,7 +21,6 @@ import json
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 from typing import Any
 
 import yaml
@@ -33,6 +32,7 @@ from memory_rl.cost import (
     EpisodeCostAccumulator,
     PricingProfile,
     TokenCostMeter,
+    config_dir,
     get_profile,
 )
 from memory_rl.envs.agent_prompt import AgentPrompt, AgentPromptSerializer
@@ -544,12 +544,13 @@ def build_llm(kind: str, *, allow_paid: bool) -> LLMBackend:
     raise SystemExit(f"unknown --llm {kind!r}")
 
 
-ENV_CONFIG_DIR = Path(__file__).resolve().parents[3] / "configs" / "env"
+#: Import-time snapshot; ``load_env_settings`` re-resolves it per call.
+ENV_CONFIG_DIR = config_dir() / "env"
 
 
 def load_env_settings(name: str) -> dict[str, Any]:
     """``configs/env/<name>.yaml`` -> {"env": {...}, "loop": {...}} (empty if absent)."""
-    path = ENV_CONFIG_DIR / f"{name}.yaml"
+    path = config_dir() / "env" / f"{name}.yaml"
     if not path.exists():
         return {"env": {}, "loop": {}}
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}

@@ -70,7 +70,8 @@ command -v g++ >/dev/null || die "g++ is required (fast-downward-textworld build
 command -v make >/dev/null || die "make is required (fast-downward-textworld builds from source)"
 
 if command -v nvidia-smi >/dev/null; then
-  GPU_COUNT="$(nvidia-smi --query-gpu=index --format=csv,noheader | wc -l | tr -d ' ')"
+  GPU_OUT="$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null)" || die "nvidia-smi failed; check CUDA driver"
+  GPU_COUNT="$(printf '%s\n' "$GPU_OUT" | sed '/^$/d' | wc -l | tr -d ' ')"
   nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader
   DRIVER_MAJOR="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1 | cut -d. -f1)"
   [ "${DRIVER_MAJOR:-0}" -ge 550 ] || echo "warning: driver ${DRIVER_MAJOR}.x is older than 550; vLLM may refuse to start"
@@ -96,7 +97,7 @@ curl -fsS --max-time 15 https://pypi.org >/dev/null || die "cannot reach pypi.or
 # --- credentials -------------------------------------------------------------
 if [ -z "${HF_TOKEN:-}" ]; then
   printf '\nHugging Face token (input hidden; needed for weight download and checkpoint upload): '
-  read -rs HF_TOKEN
+  read -rs HF_TOKEN || true
   printf '\n'
 fi
 [ -n "${HF_TOKEN:-}" ] || die "HF_TOKEN is empty"

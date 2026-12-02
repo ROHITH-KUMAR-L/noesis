@@ -147,17 +147,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out")
     parser.add_argument("--tasks", type=int)
     parser.add_argument("--seeds", type=int, nargs="+")
+    parser.add_argument("--workers", type=int)
+    parser.add_argument("--allow-paid", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     split = cfg.get("split", "valid")
-    env_name = cfg.get("env", "toy")
+    env_name = cfg.get("env", "alfworld")
     env = build_env(env_name, **cfg.get("env_overrides", {}))
-    llm = build_llm(cfg.get("llm", "mock"), allow_paid=False)
+    llm = build_llm(cfg.get("llm", "openai"), allow_paid=args.allow_paid)
     loop_config = build_loop_config(env_name, **cfg.get("loop", {}))
     task_ids = list(env.task_ids(split))[: args.tasks or cfg.get("tasks", 20)]
     seeds = args.seeds or cfg.get("seeds", [0, 1, 2])
+    workers = max(1, int(args.workers or cfg.get("workers", 1)))
     tokenizer = build_tokenizer(cfg.get("tokenizer", DEFAULT_TOKENIZER))
     out_dir = Path(args.out or cfg.get("out", "results/robustness"))
     records_path = out_dir / "records.jsonl"
@@ -178,6 +181,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         profiles[variant.name] = variant
         reference_of[variant.name] = str(spec["base"])
 
+    env_pool = [env] + [
+        build_env(env_name, **cfg.get("env_overrides", {}))
+        for _ in range(min(workers, max(1, len(seeds) * len(task_ids))) - 1)
+    ]
+
     records: list[dict[str, Any]] = []
     for profile in profiles.values():
         for method, knobs in cfg["methods"].items():
@@ -188,6 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     method=method, knob=knob if knob is not None else "-",
                     env=env, task_ids=task_ids, seeds=seeds, split=split, profile=profile,
                     llm=llm, tokenizer=tokenizer, loop_config=loop_config,
+                    workers=workers, envs=env_pool,
                 )  # fmt: skip
                 records.extend(recs)
         print(f"done {profile.name}")
@@ -196,13 +205,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = {
         "question": "N4: do method rankings survive cache-model changes?",
         "approach": "re-run every method per variant profile (not re-priced); see module docstring",
+        "env": env_name,
         "split": split,
         "tasks": len(task_ids),
         "seeds": list(seeds),
         "llm": llm.name,
         "tokenizer": tokenizer.name,
         "git_commit": git_commit(),
-        "note": "toy env + mock LLM; variants are illustrative; not an ALFWorld result",
+        "note": f"{env_name} + {llm.name}; variants are illustrative",
         "variant_profiles": {n: p.to_dict() for n, p in profiles.items() if p.illustrative},
         **summarize(aggregate(records), reference_of, profiles),
     }

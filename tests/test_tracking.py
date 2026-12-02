@@ -33,9 +33,12 @@ def test_render_final_plots_writes_png_and_svg(tmp_path: Path) -> None:
     pytest.importorskip("matplotlib")
     summary = tmp_path / "summary.json"
     summary.write_text(
-        json.dumps(
-            {"rows": [{"method": "full_history", "success_mean": 0.5, "real_cost_mean": 0.2}]}
-        )
+        json.dumps({
+            "rows": [
+                {"method": "full_history", "knob": "-", "success_mean": 0.5, "cost_mean": 0.2},
+                {"method": "sliding_window", "knob": "2", "success_mean": 0.4, "cost_mean": 0.1},
+            ]
+        })
     )
     plots = render_final_plots(summary, tmp_path / "plots")
     assert {path.suffix for path in plots} == {".png", ".svg"}

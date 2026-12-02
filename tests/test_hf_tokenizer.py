@@ -135,3 +135,27 @@ def test_prefix_verification_is_safe_for_parallel_episode_workers() -> None:
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _n: tok.verify_prefix_stability(), range(2)))
     assert results == [None, None]
+
+
+def test_hf_tokenizer_concurrent_encode_cache_is_thread_safe() -> None:
+    tok = _stub()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outs = list(pool.map(lambda i: tok.encode(f"msg-{i % 10}"), range(200)))
+    assert all(len(x) == 2 for x in outs)
+
+
+def test_hf_tokenizer_rejects_template_that_breaks_consecutive_users() -> None:
+    class _ConsecutiveUserBreak(_StubBackend):
+        def apply_chat_template(
+            self, messages: list[dict[str, str]], tokenize: bool, add_generation_prompt: bool
+        ) -> str:
+            rendered = super().apply_chat_template(messages, tokenize, add_generation_prompt)
+            roles = [m["role"] for m in messages]
+            if any(a == "user" and b == "user" for a, b in zip(roles, roles[1:], strict=False)):
+                return rendered + "<|merge|>"
+            return rendered
+
+    tok = _stub()
+    tok._tok = _ConsecutiveUserBreak("qwen")
+    with pytest.raises(TokenizerError, match="not prefix-stable"):
+        tok.verify_prefix_stability()

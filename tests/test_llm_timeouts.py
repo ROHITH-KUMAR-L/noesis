@@ -107,3 +107,59 @@ def test_exhausted_timeouts_name_the_attempt_count_without_the_key(server: str) 
     message = str(error.value)
     assert "2 attempts" in message
     assert "test-secret-key" not in message
+
+
+def test_stop_sequences_and_keepalive_and_bad_json_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json as _json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen_payloads: list[dict[str, Any]] = []
+    client_ports: list[int] = []
+    state = {"count": 0}
+
+    class KeepAliveHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers["Content-Length"])
+            seen_payloads.append(_json.loads(self.rfile.read(length)))
+            client_ports.append(self.client_address[1])
+            state["count"] += 1
+            if state["count"] == 1:
+                bad = b"{broken"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(bad)))
+                self.end_headers()
+                self.wfile.write(bad)
+                return
+            ok = (
+                b'{"choices":[{"message":{"content":"Action: look"}}],'
+                b'"usage":{"completion_tokens":3}}'
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(ok)))
+            self.end_headers()
+            self.wfile.write(ok)
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    monkeypatch.setattr(time, "sleep", lambda *_: None)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), KeepAliveHandler)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        client = backend(f"http://127.0.0.1:{httpd.server_port}", timeout_s=2.0, max_retries=2)
+        r1 = client.generate(
+            [ChatMessage("user", "hi")], max_tokens=16, stop=("\nObservation:",)
+        )
+        r2 = client.generate([ChatMessage("user", "hi2")], max_tokens=16)
+        assert r1.text == "Action: look" and r2.text == "Action: look"
+        assert seen_payloads[0]["stop"] == ["\nObservation:"]
+        assert "stop" not in seen_payloads[-1]
+        # Calls 2 and 3 reuse the same persistent keep-alive TCP socket.
+        assert client_ports[1] == client_ports[2]
+    finally:
+        httpd.shutdown()
+        t.join()

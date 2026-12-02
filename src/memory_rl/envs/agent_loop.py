@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import json
 import sys
 from collections.abc import Sequence
@@ -54,7 +55,6 @@ from memory_rl.memory import (
     MemoryStore,
     MemoryType,
     OperationKind,
-    valid_actions,
 )
 from memory_rl.memory.compressors import LineTruncationCompressor
 
@@ -72,6 +72,12 @@ class LoopConfig:
     prefix_breakpoint: bool = True
     #: newest N items are never candidates (the agent has not acted on them yet)
     protect_latest: int = 1
+    #: optional stop sequences forwarded to the LLM backend when non-empty
+    stop_sequences: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if isinstance(self.stop_sequences, list):
+            object.__setattr__(self, "stop_sequences", tuple(self.stop_sequences))
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -152,8 +158,12 @@ class AgentEpisode:
         self._next_id = 0
         self._started = False
         self._state_cache: (
-            tuple[tuple[Any, ...], tuple[MemoryItem, ...], ControllerState] | None
+            tuple[tuple[Any, ...], tuple[MemoryItem, ...], AgentPrompt, ControllerState] | None
         ) = None
+        self._mask_cache: dict[
+            str, tuple[MemoryItem, Any, Any, tuple[OperationKind, ...], int]
+        ] = {}
+        self._supports_stop = "stop" in inspect.signature(llm.generate).parameters
 
     # --- public API ---------------------------------------------------------
 
@@ -183,7 +193,7 @@ class AgentEpisode:
             self._instruction, self._few_shot, self.store.active_items()
         )
 
-    def state(self) -> ControllerState:
+    def _get_state_and_prompt(self) -> tuple[ControllerState, AgentPrompt]:
         # advance() needs the state its caller was just handed; rebuilding it
         # re-serialises the prompt. Reuse it only if every input is unchanged
         # (store items are immutable and replaced on edit, so identity suffices).
@@ -196,9 +206,13 @@ class AgentEpisode:
             and len(cached[1]) == len(active)
             and all(a is b for a, b in zip(cached[1], active, strict=True))
         ):
-            return cached[2]
-        state = self._build_state(active)
-        self._state_cache = (key, active, state)
+            return cached[3], cached[2]
+        prompt, state = self._build_state(active)
+        self._state_cache = (key, active, prompt, state)
+        return state, prompt
+
+    def state(self) -> ControllerState:
+        state, _ = self._get_state_and_prompt()
         return state
 
     def _state_key(self) -> tuple[Any, ...]:
@@ -219,19 +233,44 @@ class AgentEpisode:
             serializer.system_prompt,
         )
 
-    def _build_state(self, active: tuple[MemoryItem, ...]) -> ControllerState:
+    def _mask_and_gain(self, item: MemoryItem) -> tuple[tuple[OperationKind, ...], int]:
+        cached = self._mask_cache.get(item.memory_id)
+        if (
+            cached is not None
+            and cached[0] is item
+            and cached[1] is self.compressor
+            and cached[2] is self.tokenizer
+        ):
+            return cached[3], cached[4]
+        if item.status is MemoryStatus.PRUNED or item.memory_type is MemoryType.SYSTEM:
+            mask: tuple[OperationKind, ...] = ()
+            gain = 0
+        else:
+            actions = [OperationKind.KEEP]
+            gain = 0
+            if item.compression_count == 0:
+                candidate = self.compressor.compress(item.text)
+                if candidate is not None and candidate.strip() and candidate != item.text:
+                    new_count = self.tokenizer.count(candidate)
+                    if new_count < item.token_count:
+                        actions.append(OperationKind.COMPRESS)
+                        gain = item.token_count - new_count
+            actions.append(OperationKind.PRUNE)
+            mask = tuple(actions)
+        self._mask_cache[item.memory_id] = (item, self.compressor, self.tokenizer, mask, gain)
+        return mask, gain
+
+    def _build_state(self, active: tuple[MemoryItem, ...]) -> tuple[AgentPrompt, ControllerState]:
         prompt = self.current_prompt()
-        protected = {item.memory_id for item in active[len(active) - self.config.protect_latest :]}
+        protected_start = max(0, len(active) - self.config.protect_latest)
+        protected = {item.memory_id for item in active[protected_start:]}
         views = []
         for item in active:
             start, end = prompt.item_spans[item.memory_id]
             mask: tuple[OperationKind, ...] = ()
             gain = 0
             if item.memory_id not in protected:
-                mask = self.item_mask(item)
-                if OperationKind.COMPRESS in mask:
-                    compressed = self.compressor.compress(item.text) or ""
-                    gain = item.token_count - self.tokenizer.count(compressed)
+                mask, gain = self._mask_and_gain(item)
             views.append(
                 ItemView(
                     memory_id=item.memory_id,
@@ -248,7 +287,7 @@ class AgentEpisode:
                 )
             )
         profile = self.profile
-        return ControllerState(
+        return prompt, ControllerState(
             turn=self._turn,
             max_turns=self.env.max_steps,
             instruction=self._instruction,
@@ -264,18 +303,16 @@ class AgentEpisode:
 
     def item_mask(self, item: MemoryItem) -> tuple[OperationKind, ...]:
         """Engine mask plus the compress-at-most-once rule (plan.md §6.3)."""
-        mask = valid_actions(item, self.compressor, self.tokenizer)
-        if item.compression_count >= 1:
-            mask = tuple(op for op in mask if op is not OperationKind.COMPRESS)
+        mask, _ = self._mask_and_gain(item)
         return mask
 
     def advance(self, decision: Decision) -> tuple[ControllerState | None, TurnTrace]:
         if not self._started or self.done:
             raise RuntimeError("advance() needs a started, unfinished episode")
-        state = self.state()
+        state, cached_prompt = self._get_state_and_prompt()
         self._apply(decision, state)
 
-        prompt = self.current_prompt()
+        prompt = self.current_prompt() if decision.edit else cached_prompt
         items_snapshot = self._snapshot()
         if prompt.total_prompt_tokens > self.config.context_limit_tokens:
             return None, self._finish_turn(
@@ -283,7 +320,17 @@ class AgentEpisode:
                 TerminalReason.CONTEXT_OVERFLOW,
             )  # fmt: skip
 
-        response = self.llm.generate(prompt.messages, max_tokens=self.config.max_output_tokens)
+        if self.config.stop_sequences and self._supports_stop:
+            gen: Any = self.llm.generate
+            response = gen(
+                prompt.messages,
+                max_tokens=self.config.max_output_tokens,
+                stop=self.config.stop_sequences,
+            )
+        else:
+            response = self.llm.generate(
+                prompt.messages, max_tokens=self.config.max_output_tokens
+            )
         output_tokens = self.tokenizer.count(response.text)
         cost = self.meter.call(
             prompt.token_ids, output_tokens, self.now, breakpoints=self._breakpoints(prompt)

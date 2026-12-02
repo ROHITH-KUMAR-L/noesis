@@ -1,16 +1,16 @@
-# N4: do method rankings survive changes to the cache model? Debug-scale toy config.
+# N4: do method rankings survive changes to the cache model?
 # Every variant is derived from a real pricing profile by overriding cache-model
 # fields only (never input/output prices) and is marked illustrative. Each method
 # is RE-RUN per variant (not re-priced): cache-aware policies (CADOC, ...) read
 # the profile's multipliers, so their decisions and trajectories change with it.
-env: toy
-llm: mock
+env: alfworld
+llm: openai
 split: valid
 tasks: 20
 seeds: [0, 1, 2]
-tokenizer: o200k_base
-env_overrides: {min_keys: 3, max_keys: 6, step_slack: 4}
-loop: {context_limit_tokens: 5000, max_output_tokens: 256}
+workers: 12
+tokenizer: hf:Qwen/Qwen2.5-14B-Instruct-AWQ
+loop: {context_limit_tokens: 6000, max_output_tokens: 256}
 out: results/robustness_valid
 methods:
   full_history: null

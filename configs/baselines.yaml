@@ -4,6 +4,7 @@ llm: openai
 split: valid
 tasks: 60
 seeds: [0, 1, 2]
+workers: 12
 profiles: [local-vllm-illustrative]
 tokenizer: hf:Qwen/Qwen2.5-14B-Instruct-AWQ
 out: results/baselines_valid

@@ -12,6 +12,8 @@ import yaml
 from memory_rl.evaluation.metrics import kendall_tau_b, pareto_front, ranking_agreement
 from memory_rl.evaluation.robustness import derive_variant
 from memory_rl.evaluation.robustness import main as robustness_main
+from memory_rl.memory import TestTokenizer
+from tests.fakes import ContractEnv, FixtureLLM
 
 
 def test_tau_identical_and_reversed() -> None:
@@ -72,10 +74,14 @@ def test_derive_variant_rejects_price_override() -> None:
         derive_variant({"name": "p", "base": base, "set": {}})
 
 
-def test_robustness_cli_tiny(tmp_path: Path) -> None:
+def test_robustness_cli_tiny(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from memory_rl.evaluation import robustness
+
+    monkeypatch.setattr(robustness, "build_env", lambda *a, **kw: ContractEnv())
+    monkeypatch.setattr(robustness, "build_llm", lambda *a, **kw: FixtureLLM())
+    monkeypatch.setattr(robustness, "build_tokenizer", lambda *a, **kw: TestTokenizer())
     cfg = {
-        "env": "toy", "llm": "mock", "split": "valid", "tasks": 2, "seeds": [0],
-        "env_overrides": {"min_keys": 3, "max_keys": 6, "step_slack": 4},
+        "env": "alfworld", "llm": "openai", "split": "valid", "tasks": 2, "seeds": [0],
         "loop": {"context_limit_tokens": 5000, "max_output_tokens": 256},
         "methods": {"full_history": None, "obs_masking": [1], "cadoc_rule": [1]},
         "reference_profile": "anthropic-sonnet-5-5",

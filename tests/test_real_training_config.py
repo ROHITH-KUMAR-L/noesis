@@ -31,6 +31,10 @@ def test_serve_script_runs_exactly_one_awq_vllm_process() -> None:
     assert "CUDA_VISIBLE_DEVICES=0" in script
     assert "for gpu in $(gpu_ids)" not in script
     assert "NOESIS_VLLM_MAX_SEQS:-12" in script
+    assert "--enable-prefix-caching" in script
+    assert "--block-size" in script
+    assert "VLLM_API_KEY=" in script
+    assert "--api-key" not in script
 
 
 def test_training_script_requires_cuda_and_resumable_stage_markers() -> None:

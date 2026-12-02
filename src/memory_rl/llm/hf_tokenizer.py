@@ -27,6 +27,7 @@ configured would make every reported cost incomparable.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from typing import Any
 
@@ -88,9 +89,18 @@ class HFTokenizer:
                 resolved = None
         self._resolved_revision = str(resolved or revision)
         self._cache: dict[str, tuple[int, ...]] = {}
+        self._base_cache: dict[str, str] = {}
+        self._lock = threading.RLock()
         self._template_checked = False
         self._template_ok = False
         self._template_error = ""
+
+    def _get_lock(self) -> threading.RLock:
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            self._lock = lock
+        return lock
 
     # --- identity -----------------------------------------------------------
 
@@ -121,13 +131,14 @@ class HFTokenizer:
         return list(self._encode_cached(text))
 
     def _encode_cached(self, text: str) -> tuple[int, ...]:
-        ids = self._cache.get(text)
-        if ids is None:
-            ids = tuple(self._tok.encode(text, add_special_tokens=False))
-            if len(self._cache) >= _ENCODE_CACHE_SIZE:
-                self._cache.clear()
-            self._cache[text] = ids
-        return ids
+        with self._get_lock():
+            ids = self._cache.get(text)
+            if ids is None:
+                ids = tuple(self._tok.encode(text, add_special_tokens=False))
+                if len(self._cache) >= _ENCODE_CACHE_SIZE:
+                    self._cache.clear()
+                self._cache[text] = ids
+            return ids
 
     # --- chat template ------------------------------------------------------
 
@@ -158,9 +169,21 @@ class HFTokenizer:
             )
 
         prefix = [{"role": "system", "content": system}]
-        base = str(
-            self._tok.apply_chat_template(prefix, tokenize=False, add_generation_prompt=False)
-        )
+        with self._get_lock():
+            base_cache = getattr(self, "_base_cache", None)
+            if base_cache is None:
+                base_cache = {}
+                self._base_cache = base_cache
+            base = base_cache.get(system)
+            if base is None:
+                base = str(
+                    self._tok.apply_chat_template(
+                        prefix, tokenize=False, add_generation_prompt=False
+                    )
+                )
+                if len(base_cache) >= 64:
+                    base_cache.clear()
+                base_cache[system] = base
         full = str(
             self._tok.apply_chat_template(
                 [*prefix, message], tokenize=False, add_generation_prompt=False
@@ -175,42 +198,44 @@ class HFTokenizer:
 
     def verify_prefix_stability(self) -> None:
         """Fail loudly if per-message rendering is not a prefix of the full render."""
-        if self._template_checked:
+        with self._get_lock():
+            if self._template_checked:
+                if not self._template_ok:
+                    raise TokenizerError(self._template_error)
+                return
+            if not self.has_chat_template:
+                self._template_ok = self._allow_chatml_fallback
+                self._template_error = f"{self.model!r} has no chat template"
+                if not self._template_ok:
+                    raise TokenizerError(self._template_error)
+                self._template_checked = True
+                return
+
+            sample: Sequence[dict[str, str]] = (
+                {"role": "system", "content": "You are a careful agent."},
+                {"role": "user", "content": "Task instruction."},
+                {"role": "user", "content": "Observation: nothing happens."},
+                {"role": "assistant", "content": "Thought: look around.\nAction: look"},
+            )
+            full = str(
+                self._tok.apply_chat_template(
+                    list(sample), tokenize=False, add_generation_prompt=False
+                )
+            )
+            system = sample[0]["content"]
+            pieces = self.render_message("system", system) + "".join(
+                self.render_message(m["role"], m["content"], system=system)
+                for m in sample[1:]
+            )
+            self._template_ok = pieces == full
             if not self._template_ok:
-                raise TokenizerError(self._template_error)
-            return
-        if not self.has_chat_template:
-            self._template_ok = self._allow_chatml_fallback
-            self._template_error = f"{self.model!r} has no chat template"
-            if not self._template_ok:
+                self._template_error = (
+                    f"chat template for {self.model!r} is not prefix-stable: rendering "
+                    "messages separately does not reconstruct the full prompt. Cost and "
+                    "cache accounting would be wrong, so training refuses to start."
+                )
                 raise TokenizerError(self._template_error)
             self._template_checked = True
-            return
-
-        sample: Sequence[dict[str, str]] = (
-            {"role": "system", "content": "You are a careful agent."},
-            {"role": "user", "content": "Observation: nothing happens."},
-            {"role": "assistant", "content": "Thought: look around.\nAction: look"},
-        )
-        full = str(
-            self._tok.apply_chat_template(
-                list(sample), tokenize=False, add_generation_prompt=False
-            )
-        )
-        system = sample[0]["content"]
-        pieces = self.render_message("system", system) + "".join(
-            self.render_message(m["role"], m["content"], system=system)
-            for m in sample[1:]
-        )
-        self._template_ok = pieces == full
-        if not self._template_ok:
-            self._template_error = (
-                f"chat template for {self.model!r} is not prefix-stable: rendering "
-                "messages separately does not reconstruct the full prompt. Cost and "
-                "cache accounting would be wrong, so training refuses to start."
-            )
-            raise TokenizerError(self._template_error)
-        self._template_checked = True
 
     def apply_chat_template(self, messages: Sequence[dict[str, str]]) -> str:
         """Full-conversation render, for diagnostics and tests."""

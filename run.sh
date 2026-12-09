@@ -136,6 +136,7 @@ log "creating Python 3.11 virtual environment at $VENV"
 if [ ! -x "$VENV/bin/python" ]; then
   "$PYTHON_BIN" -m venv "$VENV"
 fi
+export PATH="$VENV/bin:$PATH"
 
 log "installing Noesis serving dependencies"
 "$VENV/bin/python" -m pip install --upgrade pip wheel setuptools

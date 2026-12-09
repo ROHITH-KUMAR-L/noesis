@@ -111,6 +111,7 @@ if [ ! -x "$VENV/bin/python" ]; then
   log "creating virtualenv $VENV"
   "$PYTHON_BIN" -m venv "$VENV"
 fi
+export PATH="$VENV/bin:$PATH"
 
 if [ "$DO_INSTALL" = "1" ]; then
   log "installing project + extras into $VENV (torch, vllm, alfworld, transformers)"

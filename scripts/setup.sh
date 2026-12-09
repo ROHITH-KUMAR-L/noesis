@@ -10,8 +10,9 @@
 # idempotent: re-running is safe and skips work that
 # is already done.
 #
-# Secrets: the Hugging Face token is read with `read -s` and exported; it is
-# never written to a tracked file. `.env` is gitignored and mode 600.
+# Secrets: an optional Hugging Face token is read with `read -s` when supplied;
+# it is never written to a tracked file. Public models and ALFWorld downloads
+# work without a token. `.env` is gitignored and mode 600.
 #
 # Expected wall time on a fresh 24 GB GPU box with a fast link:
 #   pip install (torch + vllm)  ~10-15 min
@@ -94,14 +95,15 @@ curl -fsS --max-time 15 https://huggingface.co >/dev/null || die "cannot reach h
 curl -fsS --max-time 15 https://pypi.org >/dev/null || die "cannot reach pypi.org"
 
 # --- credentials -------------------------------------------------------------
-if [ -z "${HF_TOKEN:-}" ]; then
-  printf '\nHugging Face token (input hidden; needed for weight download and checkpoint upload): '
-  read -rs HF_TOKEN
-  printf '\n'
+# The default Qwen and controller repositories are public. A token remains
+# supported for gated/private artifacts, but an interactive prompt would make
+# unattended fresh-VM setup impossible.
+if [ -n "${HF_TOKEN:-}" ]; then
+  export HF_TOKEN
+  export HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
+else
+  echo "HF_TOKEN not set; continuing with public Hugging Face artifacts"
 fi
-[ -n "${HF_TOKEN:-}" ] || die "HF_TOKEN is empty"
-export HF_TOKEN
-export HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
 export HF_HUB_ENABLE_HF_TRANSFER=1
 
 # --- virtualenv + dependencies ----------------------------------------------

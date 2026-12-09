@@ -13,6 +13,33 @@ demonstrate a saved controller.
 Run the application on the GPU VM that already contains the dataset, model
 cache, virtual environment, `.env`, and trained controller results.
 
+### Fresh GPU VM
+
+If the VM has only this GitHub checkout, run the root bootstrap. It installs
+Python 3.11 when necessary, creates `$HOME/.venvs/myenv`, installs the serving
+dependencies, downloads ALFWorld, downloads the public Qwen model and frozen
+ALFWorld controller checkpoints from Hugging Face, builds the UI, starts vLLM,
+and launches the demo:
+
+```bash
+chmod +x run.sh
+./run.sh
+```
+
+For a private or gated Hugging Face artifact, provide the token without
+committing it:
+
+```bash
+HF_TOKEN='hf_...' ./run.sh
+```
+
+The bootstrap does not train controllers or run the final evaluation. It
+requires an Ubuntu/Debian VM with an NVIDIA GPU, internet access, roughly
+30 GB free disk space, and enough VRAM for Qwen2.5-14B-Instruct-AWQ. Keep the
+terminal running while the web demo is in use; press Ctrl-C to stop the demo
+and vLLM. Set `NOESIS_KEEP_VLLM=1` if vLLM should remain running after the
+web process exits.
+
 ```bash
 cd ~/noesis
 scripts/serve.sh start

@@ -59,3 +59,10 @@ jarvislabs
 jarvislabs.pub
 
 docs/superpowers
+
+# Local copied benchmark results and generated reports
+results_from_vm/
+comparison_artifacts/
+
+# Local helper script containing VM-specific credentials
+jarvislabs-ssh-key.sh

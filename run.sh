@@ -43,24 +43,50 @@ install_system_packages() {
   log "installing system prerequisites"
   as_root apt-get update
   as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
-  if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs npm
+  ensure_node
+}
+
+ensure_node() {
+  local major=0
+  if command -v node >/dev/null 2>&1; then
+    major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
   fi
+  if [ "$major" -ge 18 ] && command -v npm >/dev/null 2>&1; then
+    return
+  fi
+
+  log "installing user-local Node.js 20 for the Vite web build"
+  local nvm_dir="${NVM_DIR:-$HOME/.nvm}"
+  export NVM_DIR="$nvm_dir"
+  if [ ! -s "$NVM_DIR/nvm.sh" ]; then
+    curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+  fi
+  # shellcheck disable=SC1090
+  . "$NVM_DIR/nvm.sh"
+  nvm install 20
+  nvm alias default 20
+  nvm use 20
 }
 
 ensure_python311() {
   if command -v python3.11 >/dev/null 2>&1; then
     PYTHON_BIN="$(command -v python3.11)"
-    export PATH="$(dirname "$PYTHON_BIN"):$PATH"
-    return
+    if "$PYTHON_BIN" -c 'import sys; raise SystemExit(sys.version_info.releaselevel != "final")'; then
+      export PATH="$(dirname "$PYTHON_BIN"):$PATH"
+      return
+    fi
+    echo "found non-final Python $("$PYTHON_BIN" --version 2>&1); installing stable Python 3.11"
   fi
 
   log "installing Python 3.11"
   if as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y \
       python3.11 python3.11-venv python3.11-dev; then
     PYTHON_BIN="$(command -v python3.11)"
-    export PATH="$(dirname "$PYTHON_BIN"):$PATH"
-    return
+    if "$PYTHON_BIN" -c 'import sys; raise SystemExit(sys.version_info.releaselevel != "final")'; then
+      export PATH="$(dirname "$PYTHON_BIN"):$PATH"
+      return
+    fi
+    echo "apt provided non-final Python; using an isolated stable Python instead"
   fi
 
   # Ubuntu images whose repository does not contain 3.11 use uv's official
@@ -136,6 +162,7 @@ log "creating Python 3.11 virtual environment at $VENV"
 if [ ! -x "$VENV/bin/python" ]; then
   "$PYTHON_BIN" -m venv "$VENV"
 fi
+export PATH="$VENV/bin:$PATH"
 
 log "installing Noesis serving dependencies"
 "$VENV/bin/python" -m pip install --upgrade pip wheel setuptools

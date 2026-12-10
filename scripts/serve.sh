@@ -26,6 +26,10 @@ GPU_UTIL="${NOESIS_VLLM_GPU_UTIL:-0.78}"
 MAX_SEQS="${NOESIS_VLLM_MAX_SEQS:-12}"
 API_KEY="${NOESIS_LLM_API_KEY:-local-noesis}"
 VLLM="${NOESIS_VENV:-$HOME/.venvs/myenv}/bin/vllm"
+# vLLM 0.34.0 can resolve a CUDA 13.5 nvcc beside Torch's CUDA 13.0
+# headers; FlashInfer then fails its first JIT compile. Native sampling is
+# the stable default until the vLLM dependency pin is corrected.
+export VLLM_USE_FLASHINFER_SAMPLER="${NOESIS_VLLM_USE_FLASHINFER_SAMPLER:-0}"
 PIDFILE="logs/vllm-${PORT}.pid"
 LOGFILE="logs/vllm-${PORT}.log"
 

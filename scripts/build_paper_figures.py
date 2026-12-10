@@ -334,8 +334,8 @@ def p2(b: B):
 
     b.arrow(p, "flow", 84, 196, 84, 828, ACC, t=1.2)
     b.footer(p, "Signatures from controller/env.py, envs/agent_loop.py, envs/agent_prompt.py, "
-                "memory/store.py, cost/cache_sim.py. Step 08 is the only step that can end the episode "
-                "without a model call.")
+                "memory/store.py, cost/cache_sim.py. Only 05 (overflow) and 08 (env done) "
+                "can end the episode.")
 
 
 # ======================================================== P3 · observation schema

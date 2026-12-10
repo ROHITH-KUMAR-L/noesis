@@ -1,61 +1,9 @@
-# Local instructions; gitignored on purpose.
-AGENTS.md
-
-# --- Python -------------------------------------------------------------------
-__pycache__/
-*.py[cod]
-*.egg-info/
-.eggs/
-dist/
-build/
-.venv/
-venv/
-myenv/
-*.so
-
-# --- Tooling caches -----------------------------------------------------------
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-
-# --- Secrets and local env ----------------------------------------------------
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-# SSH keypair used for remote GPU boxes (e.g. JarvisLabs); never commit.
-jarvislabs
-jarvislabs.pub
-id_rsa
-id_ed25519
-
-# --- Generated artifacts ------------------------------------------------------
-checkpoints/
+# Local benchmark data and generated analysis artifacts
+results_from_vm/
+comparison_artifacts/
 results/*
 !results/.gitkeep
-data/raw/
-*.pt
-*.pth
-*.ckpt
 
-# --- Run artifacts ------------------------------------------------------------
-logs/
-*.pid
-
-# --- Editor / OS --------------------------------------------------------------
-.idea/
-.vscode/
-.DS_Store
-
-# --- Web UI -----------------------------------------------------------------
-web/node_modules/
-web/dist/
-
-#----ssh keys------------------------------------------------------------------
+# Local credentials and VM helper scripts
 jarvislabs
-jarvislabs.pub
-
-docs/superpowers
+jarvislabs-ssh-key.sh

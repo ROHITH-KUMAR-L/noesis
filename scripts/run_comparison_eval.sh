@@ -81,6 +81,7 @@ run_eval() {
   echo "=== $method -> $out ==="
   "$PYTHON" -m memory_rl.evaluation.run_eval \
     --config "$CONFIG" \
+    --allow-paid \
     --method "$method" \
     --out "$out" \
     "$@" \
@@ -112,6 +113,7 @@ if [ "$ALL_BASELINES" -eq 1 ]; then
   echo "=== all configured baselines -> $out ==="
   "$PYTHON" -m memory_rl.evaluation.run_eval \
     --config "$CONFIG" \
+    --allow-paid \
     --out "$out" \
     $([ "$OVERWRITE" -eq 1 ] && echo --overwrite)
 fi

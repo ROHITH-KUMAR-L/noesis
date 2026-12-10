@@ -303,18 +303,19 @@ def p2(b: B):
          "runs only for candidates, and only when gate = EDIT\n"
          "COMPRESS must be non-empty, changed, valid and shorter under the tokenizer\n"
          "PRUNE archives the original; a masked op raises, it is never repaired"),
-        ("05", "serializer.serialize(...)", "AgentPrompt",
+        ("05", "serializer.serialize(state)", "AgentPrompt",
          "messages: system + task + one message per active item\n"
          "token_ids · prefix_tokens · memory_tokens · total_prompt_tokens\n"
-         "item_spans: memory_id -> [start, end) in token positions"),
-        ("06", "meter.call(token_ids, out)", "CallCost",
-         "read = cached × 0.10 · write = new × 1.00 · output × 1.00\n"
-         "cached_fraction · total_cost (illustrative normalized units)\n"
-         "breakpoints from prefix_tokens when profile mode = breakpoint"),
-        ("07", "llm.generate(messages)", "LLMResponse",
+         "item_spans: memory_id -> [start, end) in token positions\n"
+         "overflow is decided HERE: total > context_limit ends the episode, no call"),
+        ("06", "llm.generate(messages)", "LLMResponse",
          "served vLLM, Qwen2.5-14B-Instruct-AWQ, temperature 0\n"
          "text · latency_s · usage (provider counters, when returned)\n"
          "the response is appended as a MemoryItem of type ASSISTANT"),
+        ("07", "meter.call(token_ids, out)", "CallCost",
+         "charged after the call, on the exact ids that were sent\n"
+         "read = cached × 0.10 · write = new × 1.00 · output × 1.00\n"
+         "cached_fraction · total_cost (illustrative normalized units)"),
         ("08", "env.step(text)", "observation text",
          "ALFWorld text env returns (obs, reward, done, info)\n"
          "obs is appended as a MemoryItem of type TOOL_RESULT\n"

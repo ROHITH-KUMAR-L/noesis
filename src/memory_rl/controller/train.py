@@ -107,6 +107,7 @@ def evaluate_policy(
     progress: Any = None,
 ) -> dict[str, float]:
     successes, returns, costs, edits = [], [], [], []
+    overflows, noop_edits = [], []
     episodes = run_episodes(
         episode_factories or [make_episode], task_ids,
         lambda: PPOMemoryPolicy(
@@ -128,11 +129,18 @@ def evaluate_policy(
         returns.append(task_term - reward.lam * cost_variant / reward.z + overflow_term)
         costs.append(real_cost)
         edits.append(episode.counters.edits)
+        overflows.append(float(episode.terminal_reason == TerminalReason.CONTEXT_OVERFLOW))
+        # Diagnostic: the gate chose EDIT but every item decoded to KEEP.
+        noop_edits.append(
+            float(episode.counters.edits > 0 and episode.counters.tokens_removed == 0)
+        )
     return {
         "success": float(np.mean(successes)),
         "objective": float(np.mean(returns)),
         "real_cost": float(np.mean(costs)),
         "edits": float(np.mean(edits)),
+        "overflow_rate": float(np.mean(overflows)),
+        "noop_edit_episodes": float(np.mean(noop_edits)),
     }
 
 

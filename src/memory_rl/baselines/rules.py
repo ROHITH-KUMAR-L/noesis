@@ -303,13 +303,19 @@ def build_baseline(method: str, knob: Any = None) -> object:
     value = grid[0] if knob is None else knob
     if method == "random":
         return cls(p_edit=float(value))
+
+    def _int(v: Any) -> int:
+        if isinstance(v, float) and not v.is_integer():
+            raise ValueError(f"{method} knob must be an integer, got {v!r}")
+        return int(v)
+
     if method in ("sliding_window",):
-        return cls(k=int(value))
+        return cls(k=_int(value))
     if method == "threshold_compaction":
-        return cls(t=int(value))
+        return cls(t=_int(value))
     if method == "break_even":
         if isinstance(value, (list, tuple)):  # (t, margin, horizon_frac)
             t, margin, frac = value
             return cls(t=int(t), margin=float(margin), horizon_frac=float(frac))
         return cls(margin=float(value))
-    return cls(m=int(value))
+    return cls(m=_int(value))

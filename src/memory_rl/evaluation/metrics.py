@@ -71,7 +71,9 @@ def aggregate(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             mean, lo, hi = bootstrap_ci(_by_task(recs, field))
             row[f"{name}_mean"], row[f"{name}_lo"], row[f"{name}_hi"] = mean, lo, hi
         prompt = sum(r["prompt_tokens_total"] for r in recs)
-        row["cached_fraction"] = sum(r["cached_tokens_total"] for r in recs) / prompt
+        # Episodes that overflow before their first call bill zero prompt tokens.
+        cached = sum(r["cached_tokens_total"] for r in recs)
+        row["cached_fraction"] = cached / prompt if prompt else 0.0
         row["llm_calls_mean"] = float(np.mean([r["llm_calls"] for r in recs]))
         edits = sum(r["edits"] for r in recs)
         row["edits_mean"] = edits / n
@@ -84,6 +86,10 @@ def aggregate(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
         for r in recs:
             reasons[r["terminal_reason"]] += 1
         row["terminal_reasons"] = dict(reasons)
+        # Optional fields: absent from records written before they existed.
+        row["truncated_replies"] = sum(r.get("truncated_replies", 0) for r in recs)
+        deltas = [d for r in recs if (d := r.get("provider_prompt_delta_max")) is not None]
+        row["provider_prompt_delta_max"] = max(deltas) if deltas else None
         per_seed: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
         for r in recs:
             per_seed[r["seed"]].append(r)

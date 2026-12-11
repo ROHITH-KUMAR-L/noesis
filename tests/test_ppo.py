@@ -229,3 +229,88 @@ def test_train_records_the_frozen_llm_in_metadata(tmp_path: Path) -> None:
     meta = json.loads((best.parent / "history.json").read_text())
     assert meta["meta"]["llm"] == "unit-test-response-fixture"
     assert meta["meta"]["env"] == "alfworld"
+
+
+def test_factorized_ppo_handles_many_candidates_and_trailing_single_sample() -> None:
+    from memory_rl.controller.features import GLOBAL_FEATURES, ITEM_FEATURES
+    from memory_rl.controller.ppo import Rollout, _minibatch_slices
+
+    assert _minibatch_slices(65, 64) == [(0, 65)]
+    assert _minibatch_slices(17, 16) == [(0, 17)]
+    assert _minibatch_slices(130, 64) == [(0, 64), (64, 130)]
+
+    # Build a synthetic rollout with 80 candidates and 17 steps (17 % 16 == 1)
+    rng = np.random.default_rng(1)
+    net = ControllerNet()
+    opt = torch.optim.Adam(net.parameters(), lr=3e-4)
+    rollout = Rollout()
+    for step in range(17):
+        items_feat = np.zeros((MAX_ITEMS, ITEM_FEATURES), dtype=np.float32)
+        present = np.zeros(MAX_ITEMS, dtype=bool)
+        mask = np.zeros((MAX_ITEMS, 3), dtype=bool)
+        items_feat[:80] = 0.25
+        present[:80] = True
+        mask[:80] = True
+        obs = Observation(
+            items=items_feat,
+            item_present=present,
+            action_mask=mask,
+            global_features=np.full(GLOBAL_FEATURES, 0.2, dtype=np.float32),
+            item_ids=tuple(f"m{i}" for i in range(80)),
+        )
+        gate, actions, logp, val = act(
+            net, obs, greedy=False, generator=torch.Generator().manual_seed(step)
+        )
+        rollout.obs.append(obs)
+        rollout.gate.append(gate)
+        rollout.items.append(actions)
+        rollout.log_prob.append(logp)
+        rollout.value.append(val)
+        rollout.reward.append(1.0 if step == 16 else -0.01)
+        rollout.done.append(step == 16)
+
+    stats = update(
+        net, opt, rollout, PPOConfig(episodes_per_update=1, epochs=4, minibatch_size=16), rng=rng
+    )
+    assert all(np.isfinite(v) for v in stats.values())
+    assert abs(stats["kl"]) < 0.5
+
+
+def test_reward_config_rejects_nonfinite_fields_and_train_accepts_no_edit_bias(
+    tmp_path: Path,
+) -> None:
+    from memory_rl.controller.train import evaluate_policy
+    from memory_rl.controller.train import main as train_main
+
+    for bad in (float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            RewardConfig("cache", z=1.0, lam=bad)
+        with pytest.raises(ValueError):
+            RewardConfig("cache", z=1.0, overflow_penalty=bad)
+
+    def overflow_factory(task_id: str, seed: int) -> AgentEpisode:
+        return AgentEpisode(
+            ContractEnv(), task_id, seed=seed, llm=FixtureLLM(),
+            meter=CacheAwareCostMeter(PROFILE), tokenizer=TestTokenizer(), profile=PROFILE,
+            config=LoopConfig(context_limit_tokens=1500),
+        )
+
+    pol = PPOMemoryPolicy(ControllerNet())
+    res = evaluate_policy(
+        pol, overflow_factory, ["valid/fixture-0"],
+        RewardConfig("cache", z=1.0, lam=0.0, overflow_penalty=2.5),
+    )
+    assert res["objective"] == pytest.approx(-2.5)
+
+    out = tmp_path / "cli"
+    rc = train_main([
+        "--smoke", "--allow-paid", "--out", str(out),
+        "--no-edit-bias", "1.5", "--keep-bias", "2.5",
+        "--profile", "anthropic-sonnet-5-5",
+    ])
+    assert rc == 0
+    ckpts = list(out.glob("*/last.pt"))
+    assert len(ckpts) == 1
+    data = torch.load(ckpts[0], map_location="cpu", weights_only=False)
+    assert data["net_config"] == {"hidden": 128, "keep_bias": 2.5, "no_edit_bias": 1.5}
+

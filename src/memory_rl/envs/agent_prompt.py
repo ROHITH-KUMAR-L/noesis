@@ -62,9 +62,9 @@ class AgentPromptSerializer:
         self.tokenizer = tokenizer
         self.system_prompt = system_prompt
         # Messages are encoded separately and most are unchanged between calls,
-        # so their IDs are memoised. Encoding is a pure function of the rendered
-        # text; the cache is dropped if ``tokenizer`` is reassigned.
-        self._encoded: dict[str, tuple[int, ...]] = {}
+        # so their IDs are memoised by (role, content) to avoid re-running the
+        # chat template on cache hits; the cache is dropped if ``tokenizer`` changes.
+        self._encoded: dict[tuple[str, str], tuple[int, ...]] = {}
         self._encoded_by: EncodingTokenizer = tokenizer
         # An HF tokenizer renders with the served model's chat template; verify
         # once that per-message rendering reconstructs the full prompt, or fail
@@ -84,13 +84,13 @@ class AgentPromptSerializer:
     def _encode(self, message: ChatMessage) -> tuple[int, ...]:
         if self._encoded_by is not self.tokenizer:
             self._encoded, self._encoded_by = {}, self.tokenizer
-        rendered = self._render(message)
-        ids = self._encoded.get(rendered)
+        key = (message.role, message.content)
+        ids = self._encoded.get(key)
         if ids is None:
-            ids = tuple(self.tokenizer.encode(rendered))
+            ids = tuple(self.tokenizer.encode(self._render(message)))
             if len(self._encoded) >= _MESSAGE_CACHE_SIZE:
                 self._encoded.clear()
-            self._encoded[rendered] = ids
+            self._encoded[key] = ids
         return ids
 
     def protected_messages(self, instruction: str, few_shot: str) -> tuple[ChatMessage, ...]:

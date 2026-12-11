@@ -43,6 +43,8 @@ def test_parse_action_takes_the_last_action_line() -> None:
         "Action: `take book 1 from desk`\n"
     )
     assert alf.parse_action(text) == "take book 1 from desk"
+    assert alf.parse_action("Action: \"go to desk 1.\"") == "go to desk 1"
+    assert alf.parse_action("Action: 'look'.") == "look"
     assert alf.parse_action("Thought: only thinking") is None
     assert alf.parse_action("Action:   ") is None
 
@@ -101,11 +103,29 @@ def test_reset_and_step_wire_the_world(adapter: tuple[alf.AlfWorldEnv, _FakeInne
     assert reward == 0.0 and not done
     assert info["success"] is False
     assert info["admissible_commands"] == ["look", "inventory"]
+    assert info["admissible_action"] is False
     assert "Available actions (choose exactly one):\nlook\ninventory" in obs.text
 
     _, reward, done, info = env.step("Thought: not an action")
     assert inner.commands[-1] == ""  # unparseable -> empty command, never rewritten
     assert done and reward == 1.0 and info["won"] is True
+
+
+def test_reset_indexes_only_target_split(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    indexed: list[str] = []
+
+    def fake_split_index(_cfg: Any, _data: Any, split: str) -> tuple[str, ...]:
+        indexed.append(split)
+        return (f"/data/json_2.1.1/{split}/game_1",)
+
+    monkeypatch.setattr(alf, "_require_alfworld", lambda: None)
+    monkeypatch.setattr(alf, "_split_index", fake_split_index)
+    env = alf.AlfWorldEnv(config_path=tmp_path / "cfg.yaml", data_dir=Path("/data"))
+    monkeypatch.setattr(env, "_worker", lambda _split: _FakeInner())
+    env.reset("valid/json_2.1.1/valid/game_1", seed=0)
+    assert indexed == ["valid"]
 
 
 def test_step_limit_is_reported_not_repaired(

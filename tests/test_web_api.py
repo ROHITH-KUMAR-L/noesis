@@ -7,6 +7,10 @@ import threading
 import pytest
 
 pytest.importorskip("fastapi")
+try:
+    import httpx2  # noqa: F401
+except ModuleNotFoundError:
+    pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from memory_rl.web import app as web  # noqa: E402

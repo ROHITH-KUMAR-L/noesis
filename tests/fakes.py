@@ -54,7 +54,7 @@ class ContractEnv:
 class FixtureLLM:
     name = "unit-test-response-fixture"
 
-    def generate(self, messages: Any, *, max_tokens: int) -> LLMResponse:
+    def generate(self, messages: Any, *, max_tokens: int, stop: Any = ()) -> LLMResponse:
         return LLMResponse(
             text="Thought: Inspect the room.\nAction: look", latency_s=0.0, output_tokens=10,
         )

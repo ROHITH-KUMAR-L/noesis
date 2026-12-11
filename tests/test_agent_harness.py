@@ -180,3 +180,62 @@ def test_backend_call_cap_and_response_parsing() -> None:
 def test_real_llm_requires_explicit_cli_opt_in() -> None:
     with pytest.raises(SystemExit, match="allow-paid"):
         loop_main(["--smoke"])
+
+
+def test_serializer_cache_skips_render_on_hit_and_episode_avoids_double_compress() -> None:
+    class _CountingCompressor:
+        name = "counting"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def compress(self, text: str) -> str | None:
+            self.calls += 1
+            return "obs" if len(text) > 5 else text
+
+    class _CountingTokenizer:
+        name = "test:counting"
+        version = "1"
+
+        def __init__(self) -> None:
+            self.render_calls = 0
+
+        @property
+        def renders_with_system_prompt(self) -> bool:
+            return True
+
+        def count(self, text: str) -> int:
+            return len(text)
+
+        def encode(self, text: str) -> list[int]:
+            return list(map(ord, text))
+
+        def render_message(self, role: str, content: str, system: str | None = None) -> str:
+            self.render_calls += 1
+            return f"<{role}>{content}</{role}>"
+
+    tok = _CountingTokenizer()
+    ser = AgentPromptSerializer(tok, "SYS")
+    item = MemoryItem.create(
+        memory_id="m001", text="long observation text", tokenizer=tok,
+        turn_index=0, memory_type=MemoryType.TOOL_RESULT,
+    )
+    ser.serialize("Task", "Ex", [item])
+    first_renders = tok.render_calls
+    ser.serialize("Task", "Ex", [item])
+    assert tok.render_calls == first_renders
+
+    comp = _CountingCompressor()
+    ep = AgentEpisode(
+        ContractEnv(), "valid/fixture-0", seed=0, llm=FixtureLLM(),
+        meter=CacheAwareCostMeter(PROFILE), tokenizer=tok, profile=PROFILE,
+        compressor=comp, config=LoopConfig(context_limit_tokens=100_000, protect_latest=5),
+    )
+    state: ControllerState | None = ep.begin()
+    assert state is not None and not state.candidates  # protect_latest=5 > len(active)=1
+    for _ in range(6):
+        state, _ = ep.advance(Decision.no_edit())
+        assert state is not None
+    # In 6 turns (2 items/turn = 12 items, protect_latest=5 -> 7 candidates), each
+    # unique candidate is compressed and cached once (vs 2x per turn without cache).
+    assert comp.calls == len(state.candidates) == 7

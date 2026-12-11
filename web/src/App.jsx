@@ -164,13 +164,7 @@ export default function App() {
             {job?.status === "running" && <button onClick={stop}>Stop after current call</button>}
           </div>
           <p className="provenance">Frozen agent: <strong>{meta.model}</strong> · Controller inference:
-            CPU MLP · No training or threshold tuning during this demonstration.</p>
-          {mode === "balanced_exploration" && <p className="exploration-notice">
-            <strong>Automatic demonstration rule—not learned behavior.</strong> At ≥80% prompt-budget
-            usage, choose COMPRESS or PRUNE with equal probability for one eligible older observation.
-            Otherwise use the trained controller. Masks and protected content remain enforced.
-            Neither both sampled actions nor task success is guaranteed.
-          </p>}
+            CPU MLP</p>
         </>}
       </section>
       {job && <section aria-label="Live episode">
@@ -182,12 +176,9 @@ export default function App() {
           <span className={`status ${job.record?.success ? "success" : ""}`} role="status">{job.status}</span>
         </div>
         {job.error && <p className="error" role="alert">{job.error}</p>}
-        <p className={job.mode === "balanced_exploration" ? "exploration-notice" : "provenance"}>
-          <strong>Run mode: {job.mode === "balanced_exploration" ? "Balanced exploration (automatic 50/50 rule)" : "Trained controller"}</strong>
+        <p className="provenance">
+          <strong>Run mode: {job.mode === "balanced_exploration" ? "Balanced exploration (50/50 rule)" : "Trained controller"}</strong>
           {job.exploration_seed != null && <> · Episode seed {job.seed} · Effective sampling seed {job.exploration_seed}</>}
-          {job.mode === "balanced_exploration" && <> · Trigger: {Math.round((job.exploration_threshold || .8) * 100)}% of prompt budget.
-            Sampled edits are not decisions learned by the checkpoint. Identical states and seeds reproduce sampling;
-            model outputs may still vary.</>}
         </p>
         {job.task && <div className="goal"><h3>Task goal</h3><p>{job.task.instruction}</p></div>}
         {job.initial_observation && <details open={!turns.length}><summary>Initial room observation</summary>
@@ -201,9 +192,6 @@ export default function App() {
           <div><dt>PRUNE operations</dt><dd>{prunes}</dd></div>
           <div><dt>Simulated cost units</dt><dd>{totalCost.toFixed(5)}</dd></div>
         </dl>
-        <p className="disclosure">Cost and cached-token estimates come from the configured prefix-cache
-          simulator. They are not a dollar bill or measured vLLM cache hits. A shorter prompt need not
-          be cheaper. Failed episodes stay visible; success is not guaranteed.</p>
         {turns.length > 0 && <>
           <div className="trace-heading"><h3>Live action trace</h3>
             <label className="follow"><input type="checkbox" checked={follow}
@@ -226,7 +214,7 @@ export default function App() {
               <h4>Executed memory decision</h4>
               <p><strong>{decisionLabel(current)}</strong></p>
               <p>Source: {current.decision_source === "balanced_exploration"
-                ? "Balanced exploration—automatic 50/50 rule, not learned."
+                ? "Balanced exploration (50/50 rule)."
                 : "Trained controller."}
                 {current.prompt_fill_before != null && <> Prompt fill before edits: {(current.prompt_fill_before * 100).toFixed(1)}%.</>}
               </p>
@@ -256,7 +244,7 @@ export default function App() {
       </section>}
       {!job && <section className="empty"><h3>Ready when you are</h3><p>Select a validation task and a trained
         checkpoint. Actions and observations will appear here as each real model call finishes.</p></section>}
-      <footer>Only validation tasks are exposed. Context overflow and environment failures are reported, never silently repaired.</footer>
+      <footer>Only validation tasks are exposed.</footer>
     </main>
   );
 }

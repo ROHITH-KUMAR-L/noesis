@@ -34,7 +34,9 @@ def test_actual_alfworld_parallel_50_step_controller_boundary() -> None:
     class LookOnlyFixture:
         name = "test-only:look"
 
-        def generate(self, messages: object, *, max_tokens: int) -> LLMResponse:
+        def generate(
+            self, messages: object, *, max_tokens: int, stop: object = ()
+        ) -> LLMResponse:
             return LLMResponse(text="Thought: inspect.\nAction: look", latency_s=0)
 
     profile = get_profile("local-vllm-illustrative")

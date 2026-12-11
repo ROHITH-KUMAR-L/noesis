@@ -155,6 +155,26 @@ def task_catalog() -> dict[str, str]:
     return {f"valid-{i:04d}": task for i, task in enumerate(env.task_ids("valid"))}
 
 
+_TASK_TYPES = {
+    "pick_and_place_simple": "Pick and place",
+    "look_at_obj_in_light": "Examine in light",
+    "pick_clean_then_place_in_recep": "Clean and place",
+    "pick_heat_then_place_in_recep": "Heat and place",
+    "pick_cool_then_place_in_recep": "Cool and place",
+    "pick_two_obj_and_place": "Pick two and place",
+}
+
+
+def task_type(task: str) -> str:
+    """ALFWorld category from a game path. Only the category is exposed; the goal
+    text shown in the UI already names it."""
+    for part in task.split("/"):
+        label = _TASK_TYPES.get(part.split("-", 1)[0])
+        if label:
+            return label
+    return "Household task"
+
+
 def run_episode(
     request: LiveRequest,
     artifact: dict[str, Any],
@@ -212,11 +232,14 @@ def run_episode(
         while state is not None:
             if cancelled.is_set():
                 return {"phase": "cancelled", "elapsed_s": time.monotonic() - started}
+            p_edit = policy.edit_probability(state)
             decision, audit = select_decision(
                 state, policy.decide(state), mode=request.mode, rng=exploration_rng,
             )
             publish({"phase": "waiting_for_qwen", "next_turn": len(turns) + 1})
             usage_count = len(episode.provider_usage)
+            truncated_before = episode.counters.truncated_replies
+            latency_before = episode.latency_s
             state, trace = episode.advance(decision)
             turn = asdict(trace)
             turn.update(audit)
@@ -224,6 +247,10 @@ def run_episode(
                 "memory_tokens": trace.prompt_tokens - fixed_tokens,
                 "fixed_prompt_tokens": fixed_tokens,
                 "total_prompt_tokens": trace.prompt_tokens,
+                "p_edit": p_edit,
+                "edit_threshold": policy.edit_threshold,
+                "truncated": episode.counters.truncated_replies > truncated_before,
+                "llm_latency_s": episode.latency_s - latency_before,
                 "provider_usage": (
                     episode.provider_usage[-1]
                     if len(episode.provider_usage) > usage_count else None

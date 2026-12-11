@@ -283,6 +283,15 @@ class PPOMemoryPolicy:
         )
         return decision_from_arrays(obs, gate, items)
 
+    @torch.no_grad()
+    def edit_probability(self, state: ControllerState) -> float | None:
+        """Gate p(EDIT) for display; None when no item is editable (gate forced off)."""
+        obs = build_observation(state)
+        batch = ObsBatch.from_observations([obs]).to(next(self.net.parameters()).device)
+        if not bool(batch.candidate.any()):
+            return None
+        return float(torch.softmax(self.net(batch).gate_logits, -1)[0, 1])
+
 
 def load_policy(
     path: str | Path, *, greedy: bool = True, edit_threshold: float = 0.5,

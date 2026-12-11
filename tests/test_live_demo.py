@@ -179,3 +179,15 @@ def test_live_runner_uses_loaded_weights_and_cleans_up_with_missing_usage(
     assert any(snapshot.get("phase") == "waiting_for_qwen" for snapshot in snapshots)
     for turn in result["turns"]:
         assert turn["total_prompt_tokens"] == turn["fixed_prompt_tokens"] + turn["memory_tokens"]
+        assert turn["p_edit"] is None or 0.0 <= turn["p_edit"] <= 1.0
+        assert turn["truncated"] is False
+        assert turn["llm_latency_s"] >= 0.0
+
+
+def test_task_type_labels_alfworld_categories_only() -> None:
+    from memory_rl.web.live import task_type
+
+    assert task_type("valid_seen/pick_heat_then_place_in_recep-Egg-None-Fridge-1/trial_1") == (
+        "Heat and place"
+    )
+    assert task_type("valid_seen/unknown-thing/trial") == "Household task"

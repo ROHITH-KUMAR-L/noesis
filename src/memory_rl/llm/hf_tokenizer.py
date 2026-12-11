@@ -136,7 +136,9 @@ class HFTokenizer:
             if ids is None:
                 ids = tuple(self._tok.encode(text, add_special_tokens=False))
                 if len(self._cache) >= _ENCODE_CACHE_SIZE:
-                    self._cache.clear()
+                    # Evict the oldest entry (dicts keep insertion order) rather than
+                    # clearing every worker's hot entries at once.
+                    del self._cache[next(iter(self._cache))]
                 self._cache[text] = ids
             return ids
 

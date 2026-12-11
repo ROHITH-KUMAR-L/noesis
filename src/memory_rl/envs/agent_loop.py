@@ -109,6 +109,11 @@ class _Counters:
     compress: int = 0
     prune: int = 0
     tokens_removed: int = 0
+    truncated_replies: int = 0
+    #: Max |provider prompt_tokens - simulator prompt_tokens| over calls. A stable
+    #: small value is the chat template's generation prompt; drift means the
+    #: simulator's tokenization disagrees with what the server billed.
+    provider_prompt_delta_max: int | None = None
     edit_turns: list[int] = field(default_factory=list)
 
 
@@ -164,6 +169,11 @@ class AgentEpisode:
             str, tuple[MemoryItem, Any, Any, tuple[OperationKind, ...], int]
         ] = {}
         self._supports_stop = "stop" in inspect.signature(llm.generate).parameters
+        if self.config.stop_sequences and not self._supports_stop:
+            raise ValueError(
+                f"stop_sequences configured but {type(llm).__name__}.generate has no `stop` "
+                "parameter; they would be silently ignored"
+            )
 
     # --- public API ---------------------------------------------------------
 
@@ -428,6 +438,8 @@ class AgentEpisode:
             "tokens_removed": counters.tokens_removed,
             "edit_turns": list(counters.edit_turns),
             "latency_s": self.latency_s,
+            "truncated_replies": counters.truncated_replies,
+            "provider_prompt_delta_max": counters.provider_prompt_delta_max,
             "budget": None,
             "budget_compliant": None,
             "git_commit": git_commit(),
@@ -494,8 +506,17 @@ class AgentEpisode:
         self._last_cached_fraction = cost.cached_fraction
         self.now += response.latency_s
         self.latency_s += response.latency_s
+        if response.finish_reason == "length":
+            self.counters.truncated_replies += 1
         if response.usage:
             self.provider_usage.append(dict(response.usage))
+            provider_prompt = response.usage.get("prompt_tokens")
+            if isinstance(provider_prompt, int):
+                delta = abs(provider_prompt - cost.prompt_tokens)
+                prev = self.counters.provider_prompt_delta_max
+                self.counters.provider_prompt_delta_max = (
+                    delta if prev is None else max(prev, delta)
+                )
 
     def _add_item(self, text: str, memory_type: MemoryType) -> None:
         self._next_id += 1

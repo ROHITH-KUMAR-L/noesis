@@ -278,6 +278,7 @@ class AlfWorldEnv:
                     "success": False,
                     "admissible_commands": [],
                     "env_error": type(exc).__name__,
+                    "env_error_detail": repr(exc)[:500],
                 })
                 note = (
                     "The environment could not complete this command "

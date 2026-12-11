@@ -15,7 +15,6 @@ spend money. The same backend is used for calibration and for every episode, so
 from __future__ import annotations
 
 import argparse
-import math
 import sys
 import time
 from collections.abc import Sequence
@@ -52,7 +51,6 @@ from memory_rl.envs.agent_loop import (
     build_llm,
     build_loop_config,
 )
-from memory_rl.envs.base import TerminalReason
 from memory_rl.envs.policy_api import AlwaysKeepPolicy
 from memory_rl.evaluation.records import config_hash, git_commit
 from memory_rl.memory import build_tokenizer
@@ -107,7 +105,6 @@ def evaluate_policy(
     progress: Any = None,
 ) -> dict[str, float]:
     successes, returns, costs, edits = [], [], [], []
-    overflows, noop_edits = [], []
     episodes = run_episodes(
         episode_factories or [make_episode], task_ids,
         lambda: PPOMemoryPolicy(
@@ -121,26 +118,14 @@ def evaluate_policy(
         real_cost = sum(float(t.cost["total_cost"]) for t in episode.turns if t.cost)
         successes.append(float(episode.success))
         task_term = float(episode.success) * reward.task_reward
-        overflow_term = (
-            -reward.overflow_penalty
-            if episode.terminal_reason == TerminalReason.CONTEXT_OVERFLOW
-            else 0.0
-        )
-        returns.append(task_term - reward.lam * cost_variant / reward.z + overflow_term)
+        returns.append(task_term - reward.lam * cost_variant / reward.z)
         costs.append(real_cost)
         edits.append(episode.counters.edits)
-        overflows.append(float(episode.terminal_reason == TerminalReason.CONTEXT_OVERFLOW))
-        # Diagnostic: the gate chose EDIT but every item decoded to KEEP.
-        noop_edits.append(
-            float(episode.counters.edits > 0 and episode.counters.tokens_removed == 0)
-        )
     return {
         "success": float(np.mean(successes)),
         "objective": float(np.mean(returns)),
         "real_cost": float(np.mean(costs)),
         "edits": float(np.mean(edits)),
-        "overflow_rate": float(np.mean(overflows)),
-        "noop_edit_episodes": float(np.mean(noop_edits)),
     }
 
 
@@ -242,7 +227,7 @@ def _train(
         # step, so it stays out of the identity and older recoveries still resume.
         "train": {k: v for k, v in asdict(config).items()
                   if k not in ("out", "resume", "workers", "hf_repo", "hf_private",
-                               "patience", "device")},
+                               "patience")},
         "ppo": ppo.to_dict(), "loop": loop.to_dict(), "profile": profile.to_dict(),
         "tokenizer": tokenizer.name, "llm": llm.name, "device": str(device),
         "system": env.system_prompt(), "few_shot": env.few_shot(),
@@ -277,18 +262,10 @@ def _train(
             factories("train"), calibration_ids, AlwaysKeepPolicy,
             lambda **values: progress.emit("calibration", **values),
         )
-        for episode in episodes:
-            if not episode.turns or episode.terminal_reason == TerminalReason.FATAL_ERROR:
-                raise ValueError(
-                    f"calibration episode {episode.task_id!r} aborted "
-                    f"({episode.terminal_reason})"
-                )
         z = float(np.mean([
             sum(step_cost(turn, config.variant) for turn in episode.turns)
             for episode in episodes
         ]))
-        if not (math.isfinite(z) and z > 0):
-            raise ValueError(f"calibration produced non-positive Z={z!r}")
     reward = RewardConfig(config.variant, z=z, lam=config.lam)
 
     def make_cenv(worker_env: Any) -> ControllerEnv:
@@ -382,7 +359,6 @@ def _train(
 
     def validate() -> None:
         nonlocal best, pending, stale, stopped
-        net.eval()
         progress.emit("validation", update=completed, episodes=len(valid_ids))
         val = evaluate_policy(
             PPOMemoryPolicy(net, name=run_name), factories("valid")[0], valid_ids, reward,
@@ -479,7 +455,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--workers", type=int)
     parser.add_argument("--out")
     parser.add_argument("--keep-bias", dest="keep_bias", type=float)
-    parser.add_argument("--no-edit-bias", dest="no_edit_bias", type=float)
     parser.add_argument("--tag")
     parser.add_argument("--resume", action="store_true", default=None)
     parser.add_argument("--device", choices=["cpu", "cuda", "auto"])
@@ -498,8 +473,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cli_overrides = (
         "env", "llm", "variant", "lam", "seed", "updates", "profile",
         "calibration_tasks", "valid_tasks", "validate_every", "patience", "tokenizer",
-        "workers", "out", "keep_bias", "no_edit_bias", "tag", "hf_repo", "hf_private", "resume",
-        "device",
+        "workers", "out", "keep_bias", "tag", "hf_repo", "hf_private", "resume", "device",
     )  # fmt: skip
     for key in cli_overrides:
         value = getattr(args, key)

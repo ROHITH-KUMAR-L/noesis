@@ -230,13 +230,9 @@ class AlfWorldEnv:
     def reset(self, task_id: str, seed: int) -> AgentObservation:
         del seed  # ALFWorld PDDL games are deterministic given the game file
         if task_id not in self._paths:
-            split_prefix = task_id.split("/", 1)[0]
-            if split_prefix in SPLIT_TO_TRAIN_EVAL:
-                self._index_for(split_prefix)  # type: ignore[arg-type]
-            else:
-                self._index_for("train")
-                self._index_for("valid")
-                self._index_for("test")
+            self._index_for("train")
+            self._index_for("valid")
+            self._index_for("test")
         try:
             split = self._task_to_split[task_id]
             path = self._paths[task_id]
@@ -278,7 +274,6 @@ class AlfWorldEnv:
                     "success": False,
                     "admissible_commands": [],
                     "env_error": type(exc).__name__,
-                    "env_error_detail": repr(exc)[:500],
                 })
                 note = (
                     "The environment could not complete this command "
@@ -289,9 +284,7 @@ class AlfWorldEnv:
         reward = 1.0 if won else 0.0
         info["won"] = won
         info["success"] = won
-        admissible = list(infos.get("admissible_commands") or [])
-        info["admissible_commands"] = admissible
-        info["admissible_action"] = action in admissible
+        info["admissible_commands"] = list(infos.get("admissible_commands") or [])
         if done and not won and self._steps >= self.max_steps:
             info["step_limit"] = True
         self._done = bool(done)
@@ -344,7 +337,5 @@ def parse_action(text: str) -> str | None:
     matches = _ACTION_RE.findall(text)
     if not matches:
         return None
-    command = matches[-1].strip().strip("`").strip().rstrip(".").strip()
-    if len(command) >= 2 and command[0] == command[-1] and command[0] in ("'", '"'):
-        command = command[1:-1].strip().rstrip(".").strip()
+    command = matches[-1].strip().strip("`").strip()
     return command or None

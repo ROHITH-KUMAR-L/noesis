@@ -15,7 +15,7 @@ tokenizer: hf:Qwen/Qwen2.5-14B-Instruct-AWQ   # must match the served model
 workers: 12             # one vLLM server; it continuously batches these streams
 device: cuda            # actual controller device, not just a CUDA availability probe
 out: checkpoints
-keep_bias: 3.0
+keep_bias: 1.0
 no_edit_bias: 1.0
 hf_repo: rohithkumarl/noesis
 hf_private: false

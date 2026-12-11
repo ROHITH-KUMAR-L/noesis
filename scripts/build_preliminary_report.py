@@ -3,7 +3,6 @@
 
 This script is intentionally model/data-free: it reads only records.jsonl files.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -15,6 +14,7 @@ import random
 from collections import Counter
 from pathlib import Path
 from statistics import mean
+
 
 METHOD_DIRS = {
     "full_history": "preliminary_full_history_valid15",
@@ -83,9 +83,7 @@ def aggregate(method: str, records: list[dict]) -> dict:
         "prompt_tokens_ci95_hi": token_hi,
         "cache_fraction_mean": mean(
             float(r["cached_tokens_total"]) / float(r["prompt_tokens_total"])
-            if r["prompt_tokens_total"]
-            else math.nan
-            for r in records
+            if r["prompt_tokens_total"] else math.nan for r in records
         ),
         "llm_calls_mean": mean(calls),
         "edits_mean": mean(edits),
@@ -106,16 +104,14 @@ def paired(rows: dict[str, list[dict]]) -> list[dict]:
         common = sorted(set(base) & set(other))
         ds = [float(other[k]["success"]) - float(base[k]["success"]) for k in common]
         dc = [float(other[k]["total_cost"]) - float(base[k]["total_cost"]) for k in common]
-        out.append(
-            {
-                "comparison": f"{method}_vs_full_history",
-                "paired_episodes": len(common),
-                "success_difference_mean": mean(ds) if ds else math.nan,
-                "cost_difference_mean_illustrative_units": mean(dc) if dc else math.nan,
-                "all_success_differences": ds,
-                "all_cost_differences_illustrative_units": dc,
-            }
-        )
+        out.append({
+            "comparison": f"{method}_vs_full_history",
+            "paired_episodes": len(common),
+            "success_difference_mean": mean(ds) if ds else math.nan,
+            "cost_difference_mean_illustrative_units": mean(dc) if dc else math.nan,
+            "all_success_differences": ds,
+            "all_cost_differences_illustrative_units": dc,
+        })
     return out
 
 
@@ -129,7 +125,6 @@ def write_csv(path: Path, rows: list[dict]) -> None:
 
 def make_figures(stats: list[dict], rows: dict[str, list[dict]], out: Path) -> None:
     import matplotlib
-
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -178,7 +173,7 @@ def make_figures(stats: list[dict], rows: dict[str, list[dict]], out: Path) -> N
     save("06_memory_edits")
 
     fig, ax = plt.subplots(figsize=(8, 5))
-    for method, label, color in zip(methods, labels, colors, strict=False):
+    for method, label, color in zip(methods, labels, colors):
         counts = Counter(r["terminal_reason"] for r in rows[method])
         keys = ["success", "context_overflow", "step_limit", "error"]
         ax.bar(label, [counts.get(k, 0) for k in keys], color=color, label=label)
@@ -191,13 +186,11 @@ def make_figures(stats: list[dict], rows: dict[str, list[dict]], out: Path) -> N
     for method in ("ppo_cache", "ppo_token"):
         lookup_base = {(r["task_id"], r["seed"]): r for r in rows["full_history"]}
         lookup_other = {(r["task_id"], r["seed"]): r for r in rows[method]}
-        paired_success.append(
-            [
-                float(lookup_other[k]["success"]) - float(lookup_base[k]["success"])
-                for k in sorted(set(lookup_base) & set(lookup_other))
-            ]
-        )
-    ax.boxplot(paired_success, showmeans=True)
+        paired_success.append([
+            float(lookup_other[k]["success"]) - float(lookup_base[k]["success"])
+            for k in sorted(set(lookup_base) & set(lookup_other))
+        ])
+    box = ax.boxplot(paired_success, showmeans=True)
     ax.set_xticks([1, 2], ["PPO cache", "PPO token"])
     ax.axhline(0, color="#666", linewidth=1)
     ax.set(title="Paired success difference vs full history", ylabel="Difference")
@@ -235,9 +228,7 @@ def main() -> None:
         "cost_units": "local-vllm-illustrative simulated normalized units, not USD",
         "balanced_exploration": "unavailable; no batch records supplied and excluded",
         "bootstrap": "4000 task-clustered percentile resamples, seed 7",
-        "source_records": {
-            m: str(args.results_root / d / "records.jsonl") for m, d in METHOD_DIRS.items()
-        },
+        "source_records": {m: str(args.results_root / d / "records.jsonl") for m, d in METHOD_DIRS.items()},
     }
     with (stats_dir / "summary.json").open("w") as fh:
         json.dump({"methods": stats, "paired": paired_rows}, fh, indent=2, allow_nan=True)

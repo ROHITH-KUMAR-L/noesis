@@ -20,8 +20,6 @@ When a requirement is underspecified, use the defaults here. Ask the user only w
 
 The first version of this plan (commit `67386a3`) targeted a DQN controller on synthetic QA under a token budget, with LoCoMo transfer. The project was re-scoped to the current problem: PPO, ALFWorld/WebShop agents on a frozen LLM, and a cache-adjusted cost objective, with the token budget kept as a constrained-RL extension. Phase 0 and Phase 1 code (memory engine, tokenizer, serializer) carries over unchanged.
 
-2026-11-22: novelty claims narrowed after a literature check (`docs/novelty_check.md`, `docs/gaps_and_novelty.md`). Planned contributions N1–N4 added (N1, a price-adaptive policy, is the headline; N2 gate analysis vs CADOC; N3 break-even commit baseline; N4 cache-model robustness), plus a break-even baseline, randomised-pricing training, and new H5/H6 criteria. Phase status markers updated: Phases 0–2 and 4 pass; Phases 3, 5 and 6 pass only their toy-env parts. No test-split, ALFWorld or real-LLM result exists.
-
 ## 2. Project definition
 
 ### 2.1 Working title
@@ -35,7 +33,7 @@ A research prototype in which a frozen LLM agent (ReAct loop) acts in ALFWorld (
 - a **gate** decides `NO_EDIT` or `EDIT` for this turn;
 - on `EDIT`, each eligible past item receives **KEEP**, **COMPRESS** (fixed, non-learned compressor, only when the result is shorter) or **PRUNE** (removed from the active prompt; archived for analysis).
 
-The reward is task success minus the **cache-adjusted API cost** of every LLM call, computed by a prefix-cache simulator under configurable provider pricing profiles. The comparison controller is identical but trained on a **token-count** cost. The headline contribution is **price adaptivity** (N1): one policy trained on randomised cache pricing. A constrained extension (stretch) adds dollar and token **budgets** (PPO-Lagrangian, budget-conditioned policy).
+The reward is task success minus the **cache-adjusted API cost** of every LLM call, computed by a prefix-cache simulator under configurable provider pricing profiles. The comparison controller is identical but trained on a **token-count** cost. A constrained extension adds dollar and token **budgets** (PPO-Lagrangian, budget-conditioned policy).
 
 Central question:
 
@@ -46,15 +44,12 @@ Central question:
 - Claims concern **context management for a frozen LLM agent**, not LLM capability.
 - Cost claims hold **under stated pricing profiles and the simulator's cache model**; validation against real usage is reported separately (Phase 8).
 - PPO superiority is a hypothesis. A reliable negative or inconclusive result is a valid outcome.
-- Positioning versus CADOC, CAPC, Self-GC, TRACER, LRE, TokenPilot, AKV, AutoCompact, ContextBudget and other work must be re-verified (Phase 9) before any novelty claim is reported. Claim exactly the novelty in `CLAUDE.md` / `prd.md` §15, always with "to our knowledge".
-- Narrowed claims (2026-11-22): the cache-adjusted RL objective over a frozen LLM is the claim; the learned, cache-priced edit gate is a **combination** claim, and "rare, large compactions" stays hypothesis H3 until the no-gate ablation and the edit-timing comparison vs CADOC show it; budget control (stretch) carries no "first"; evaluation in real cost is a **replication** (2611.22238, CAPC), extended to learned controllers.
-- Every claim carries the caveat "toy env, mock agent" until there is a real-LLM ALFWorld result.
-- Dropped: agent fine-tuning, KV-level editing, token-level compressors, "first budget-conditioned" and "first to learn when to compact" claims.
+- Positioning versus CADOC, CAPC, TRACER, LRE, TokenPilot, AKV and other work must be re-verified (Phase 9) before any novelty claim is reported. Claim exactly the novelty in `CLAUDE.md` / `prd.md` §15, always with "to our knowledge".
 
 ### 2.4 Scope priority
 
-- **Core (must finish):** Phases 0–6 and 8 on **ALFWorld** (unless the team decides otherwise), including N1–N4 (toy-first, then ALFWorld).
-- **Stretch:** Phase 7 (budget control) and WebShop, deferred until N1–N4 and ALFWorld are done.
+- **Core (must finish):** Phases 0–6 and 8 on **ALFWorld** (unless the team decides otherwise).
+- **Stretch:** Phase 7 (budget control) and WebShop.
 - Don't start stretch work while a core phase's exit gate is still failing.
 
 ## 3. Scope and fixed initial decisions
@@ -72,7 +67,7 @@ Central question:
 | Tokenizer | The frozen LLM's own HF tokenizer + chat template for all cost/cache accounting; tiktoken / test tokenizer kept for unit tests |
 | Cost | Prefix-cache simulator + pricing profiles from config (never hardcoded prices) |
 | Environments | Toy tool env (CI/debug), ALFWorld (core), WebShop (stretch) |
-| Baselines | Full history, sliding window, observation masking (must-beat), LLMLingua, threshold compaction rule, break-even commit rule (Self-GC-style), CADOC-style analytical rule, random, always-KEEP, token-reward PPO |
+| Baselines | Full history, sliding window, observation masking (must-beat), LLMLingua, threshold compaction rule, CADOC-style analytical rule, random, always-KEEP, token-reward PPO |
 | Main metric | Task success vs real cost per episode (Pareto frontier) |
 | Reproducibility | Seeds, fixed splits, versioned configs, per-episode JSONL records |
 
@@ -129,7 +124,7 @@ Existing modules are marked ✅. Others are planned and created when their phase
 │   ├── llm/                   # Phase 3: backend.py (vLLM/OpenAI-compatible), mock.py, hf_tokenizer.py
 │   ├── envs/                  # Phase 3: base.py, toy.py, alfworld.py, webshop.py, agent_loop.py, agent_prompt.py
 │   ├── controller/            # Phase 4/6/7: env.py, features.py, reward.py, policy.py, ppo.py, train.py, lagrangian.py
-│   ├── baselines/             # Phase 5: full_history.py, sliding_window.py, obs_masking.py, llmlingua.py, threshold_compaction.py, break_even.py, cadoc_rule.py, random_policy.py
+│   ├── baselines/             # Phase 5: full_history.py, sliding_window.py, obs_masking.py, llmlingua.py, threshold_compaction.py, cadoc_rule.py, random_policy.py
 │   └── evaluation/            # Phase 8: records.py, run_eval.py, metrics.py, plots.py, stats.py
 ├── tests/                     ✅ test_smoke, test_memory_operations, test_tokenizer_and_prompt
 │                              # planned: test_cost_model, test_agent_harness, test_controller_env,
@@ -244,7 +239,7 @@ Package, `uv` install, multi-stage Docker image, compose, CI (smoke, then ruff, 
 
 Typed items, archive store, hash-only provenance, KEEP/COMPRESS/PRUNE with structured results and masks, shared serializer, tiktoken and test tokenizers with no silent fallback. The exit gate passed (`tests/test_memory_operations.py`, `tests/test_tokenizer_and_prompt.py`).
 
-## Phase 2: Cache-aware cost model ✅ DONE (exit gate passes)
+## Phase 2: Cache-aware cost model
 
 ### Work
 
@@ -268,7 +263,7 @@ Typed items, archive store, hash-only provenance, KEEP/COMPRESS/PRUNE with struc
 
 Hand-computed cost tables for a scripted five-call episode match exactly under both profiles. A worked example in the docstring shows that "prune a little every turn" can cost more than "never prune".
 
-## Phase 3: Frozen-LLM agent harness ◐ toy env + mock LLM done; ALFWorld adapter and competence gate pending
+## Phase 3: Frozen-LLM agent harness
 
 ### Work
 
@@ -293,7 +288,7 @@ Hand-computed cost tables for a scripted five-call episode match exactly under b
 - CI runs the toy env end-to-end with the mock LLM.
 - **Competence gate:** the frozen LLM with full history reaches a non-trivial success rate on ALFWorld *validation* (and WebShop's, when the stretch work is attempted) (record the numbers; if below ~20%, change the model or prompt before Phase 6). Report the full-history cost per episode under each profile.
 
-## Phase 4: Controller MDP and reward ✅ DONE (exit gate passes)
+## Phase 4: Controller MDP and reward
 
 ### Work
 
@@ -314,7 +309,7 @@ Hand-computed cost tables for a scripted five-call episode match exactly under b
 
 1,000 random-policy toy episodes with no hangs, NaN/inf, invalid transitions, inconsistent token counts or state leakage between resets, plus manual inspection of 5 logged episodes.
 
-## Phase 5: Baselines ◐ toy env done; break-even rule and ALFWorld runs pending
+## Phase 5: Baselines
 
 ### Work
 
@@ -327,7 +322,6 @@ Hand-computed cost tables for a scripted five-call episode match exactly under b
 | Observation masking (**must-beat**) | replace observations older than *M* turns with a fixed placeholder; keep thoughts/actions | *M* |
 | LLMLingua | compress observations older than *M* once with LLMLingua-2 at rate *r* (counts compressor latency) | *M*, *r* |
 | Threshold compaction | no edits until the prompt exceeds *T* tokens, then one compaction (compress, then prune the oldest observations down to *T/2*) | *T* |
-| Break-even commit (N3) | Self-GC-style: edit only when the expected saving, priced through the cache simulator, beats the cache-rebuild cost; otherwise no edit. Re-implemented from the paper's description (arXiv 2607.00692; details unverified), deviations documented | margin, horizon |
 | CADOC-style rule | analytical (EOQ-style) rule that includes cache-rebuild cost and decides when to batch edits; re-implemented from the paper, formula checked against the source, deviations documented | CADOC's parameters |
 | Random valid | random gate and actions under the masks | p(edit) |
 
@@ -335,13 +329,13 @@ Plus a common runner `evaluation/run_eval.py --method … --split valid` writing
 
 ### Required tests (`tests/test_baselines.py`)
 
-Window boundary behaviour; masking leaves protected content and actions untouched; threshold compaction triggers exactly at *T*; break-even commits only when saving > rebuild cost (hand-computed case) and never otherwise; every baseline respects masks; records validate. LLMLingua tests are skipped only when the optional extra is not installed, with an explicit skip reason.
+Window boundary behaviour; masking leaves protected content and actions untouched; threshold compaction triggers exactly at *T*; every baseline respects masks; records validate. LLMLingua tests are skipped only when the optional extra is not installed, with an explicit skip reason.
 
 ### Exit gate
 
-Every baseline × knob runs on a fixed ALFWorld validation subset (and WebShop's, if stretch) and produces valid records and aggregate metrics. The CADOC-style rule's and the break-even rule's re-implementations are documented, with their source equations cited. Code: `baselines/rules.py`.
+Every baseline × knob runs on a fixed ALFWorld validation subset (and WebShop's, if stretch) and produces valid records and aggregate metrics. The CADOC-style rule's re-implementation is documented, with its source equations cited.
 
-## Phase 6: PPO controller ◐ toy env (validation) done; N1 and the ALFWorld subset run pending
+## Phase 6: PPO controller
 
 ### Model
 
@@ -358,24 +352,17 @@ Every baseline × knob runs on a fixed ALFWorld validation subset (and WebShop's
 - Checkpoints: weights, optimiser state, config, `SCHEMA_VERSION`, LLM and tokenizer identity, pricing profile, seed, step. Incompatible loads fail with an actionable message.
 - Fail explicitly on non-finite loss, weights or advantages.
 
-### N1 sub-step: price-adaptive training (headline; toy env first)
-
-- Add a randomised-pricing mode: sample a pricing profile per episode (cache-read multiplier ~0.05–1.0, write premium, both `automatic` and `breakpoint` modes). `cache_read_multiplier` is already a global feature; add the sampled write premium and mode. Bump `SCHEMA_VERSION` if the feature set changes. Code: `cost/pricing.py`, `controller/train.py`, `controller/features.py`, `configs/pricing/`.
-- Sampled profiles are for training only. Validation and test use held-out real profiles (source and date recorded, never hardcoded). The checkpoint records the sampling range.
-- Compare against per-profile policies and per-profile tuned rules (CADOC, threshold, break-even). Log edit rate and timing per read multiplier.
-- Tests (`tests/test_ppo.py`): sampling is seeded and reproducible; sampled multipliers appear in the observation and match the simulator's profile; held-out profiles are never sampled in training.
-
 ### Required tests (`tests/test_ppo.py`)
 
 Shapes and finiteness; masked actions are never sampled (exploration included); log-prob of a joint action = gate + Σ items; the GAE terminal case; checkpoint save → load round-trip; the schema mismatch error; a seeded short run is reproducible on CPU.
 
 ### Exit gate
 
-On the toy env, PPO beats random and always-KEEP on the reward with a clear margin over ≥ 3 seeds. A small ALFWorld subset run trains end-to-end, writes metrics and checkpoints, and evaluates from a checkpoint without training code. N1: the randomised-pricing mode trains on the toy env and evaluates on held-out profiles (a pipeline check, not a result).
+On the toy env, PPO beats random and always-KEEP on the reward with a clear margin over ≥ 3 seeds. A small ALFWorld subset run trains end-to-end, writes metrics and checkpoints, and evaluates from a checkpoint without training code.
 
 ## Phase 7: Budget-constrained extension (stretch)
 
-Start only after every core exit gate (Phases 2–6) passes, and after N1–N4 and ALFWorld are done.
+Start only after every core exit gate (Phases 2–6) passes.
 
 ### Work
 
@@ -409,18 +396,14 @@ Budget compliance ≥ 95% at the three validation budgets, or the shortfall is r
 - **H2 supported:** on at least one environment × profile, the token-reward controller has fewer input tokens and higher real cost than cache-aware PPO or full history, with a CI.
 - **H3 supported:** the cache-aware controller has significantly fewer edits per episode and more tokens removed per edit than the token-reward controller. Its edit timing is also reported next to the CADOC-style rule's.
 - **H4 supported (stretch):** Phase 7 gate on test.
-- **H5 supported (N1):** the single randomised-pricing policy's edit rate and edit timing shift with the cache-read multiplier, and its cost-vs-success frontier matches or beats the per-profile tuned rules (CADOC, threshold, break-even) across the price range on held-out real profiles. **Refuted** if behaviour does not change with price, or per-profile policies win clearly.
-- **H6 supported (N4):** method rankings are stable across cache-model variants (TTL, write premium, `breakpoint` vs `automatic`), measured by Kendall tau over the same records re-priced under each variant. The numeric thresholds are not set in `CLAUDE.md`; fix them on validation before test.
 
-Otherwise report the measured outcome and narrow the conclusion. The H5 and H6 criteria above are fixed on validation, like H1–H4. Do not change thresholds after seeing test results.
+Otherwise report the measured outcome and narrow the conclusion. Do not change thresholds after seeing test results.
 
 ## Phase 9: Analysis, ablations and report
 
 - Ablations (one factor at a time): no gate (flat per-item); no suffix-tokens feature; no COMPRESS; transformer context encoder; pricing-profile transfer (train A, test B); a different frozen LLM; cold vs warm cross-episode cache.
-- **N2 gate analysis vs CADOC:** the no-gate ablation, edit-timing histograms (learned gate vs token-reward PPO vs CADOC vs break-even) and per-turn agreement with CADOC's Eq. 14 decision. Without these, the learned-gate claim and H3 are unsupported. Code: `controller/env.py`, `baselines/rules.py`, `evaluation/records.py`.
-- **N4 cache-model robustness:** re-price the same records under TTL, write-premium and `breakpoint` vs `automatic` variants and report Kendall tau between method rankings. Code: `cost/cache_sim.py`, `evaluation/run_eval.py`. Report observation masking (B3) in both token and real cost.
 - Failure analysis: overflow, budget violation, step limit, wrong action after a relevant observation was pruned.
-- Related-work and novelty re-check on arXiv (CADOC, CAPC, Self-GC, TRACER, LRE, TokenPilot, AKV, AutoCompact, ContextBudget, 2611.22238, 2610.28409, observation masking, PCRL, and any newer work; arXiv activity in this area is high): compare actions, objective, reward, training, baselines and evaluation. Verify every bibliographic detail against the source.
+- Related-work and novelty re-check on arXiv (CADOC, CAPC, TRACER, LRE, TokenPilot, AKV, observation masking, "Beyond Token Savings", PCRL, and any newer work): compare actions, objective, reward, training, baselines and evaluation. Verify every bibliographic detail against the source.
 - Deliverables: code and tests, configs, logs, checkpoint metadata, per-episode records, one-command figure regeneration, the report, slides and a demo episode visualisation.
 
 ## 8. Cross-cutting edge-case checklist
@@ -453,13 +436,13 @@ The research hypotheses count as **supported** only if the Phase 8 criteria are 
 |---|---|---|
 | M0 ✅ | Runnable package, Docker, CI | Smoke + CI green |
 | M1 ✅ | Memory engine and token accounting | Phase 1 tests |
-| M2 ✅ | Cache cost model | Hand-computed cost cases |
-| M3 ◐ | Agent harness and competence gate | Toy env in CI (done); non-trivial full-history success on ALFWorld (pending) |
-| M4 ✅ | Controller MDP and reward | 1,000 random episodes; leakage tests |
-| M5 ◐ | Baselines | All baselines (incl. CADOC-style and break-even) on ALFWorld validation; toy env done, break-even and ALFWorld pending |
-| M6 ◐ | PPO (cache and token variants), N1 randomised pricing | Beats random/KEEP on toy (done); ALFWorld subset end-to-end and N1 (pending) |
+| M2 | Cache cost model | Hand-computed cost cases |
+| M3 | Agent harness and competence gate | Toy env in CI; non-trivial full-history success |
+| M4 | Controller MDP and reward | 1,000 random episodes; leakage tests |
+| M5 | Baselines | All baselines (incl. CADOC-style) on ALFWorld validation |
+| M6 | PPO (cache and token variants) | Beats random/KEEP on toy; ALFWorld subset end-to-end |
 | M7 (stretch) | Budget-constrained extension | ≥ 95% compliance or a documented gap |
-| M8 | Final evaluation | Same-task, multi-seed, multi-profile results, with N1 and N4 criteria |
+| M8 | Final evaluation | Same-task, multi-seed, multi-profile results |
 | M9 | Report | Claims match measured evidence |
 
 Phases 2 and 3 can proceed in parallel, as can 4 and 5. Core is M0–M6 and M8 on ALFWorld; WebShop and Phase 7 are stretch, started only once every core gate passes.

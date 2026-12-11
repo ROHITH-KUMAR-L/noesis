@@ -14,4 +14,3 @@ loop:
   env_step_seconds: 0.2
   prefix_breakpoint: true
   protect_latest: 1
-  stop_sequences: ["\nObservation:"]

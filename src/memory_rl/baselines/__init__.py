@@ -2,7 +2,6 @@
 
 from memory_rl.baselines.rules import (
     BASELINES,
-    BreakEven,
     CadocRule,
     ObservationMasking,
     PlaceholderCompressor,
@@ -14,7 +13,6 @@ from memory_rl.baselines.rules import (
 
 __all__ = [
     "BASELINES",
-    "BreakEven",
     "CadocRule",
     "ObservationMasking",
     "PlaceholderCompressor",

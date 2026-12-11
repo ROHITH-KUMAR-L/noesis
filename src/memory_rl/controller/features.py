@@ -84,10 +84,6 @@ def _words(text: str) -> frozenset[str]:
     return frozenset(_WORD.findall(text.lower()))
 
 
-def _clamp015(value: float) -> float:
-    return min(max(value, 0.0), 1.5)
-
-
 def build_observation(
     state: ControllerState,
     *,
@@ -115,16 +111,16 @@ def build_observation(
         union = words | instruction
         overlap = len(words & instruction) / len(union) if union else 0.0
         feats[slot] = (
-            _clamp015((state.turn - item.turn_index) / max_turns),
+            min((state.turn - item.turn_index) / max_turns, 1.5),
             slot / (n - 1) if n > 1 else 0.0,
-            _clamp015(math.log1p(item.token_count) / _LOG_SCALE),
+            min(math.log1p(item.token_count) / _LOG_SCALE, 1.5),
             float(item.memory_type is MemoryType.ASSISTANT),
             float(item.memory_type is MemoryType.TOOL_RESULT),
             float(item.status is MemoryStatus.COMPRESSED),
-            _clamp015(item.compression_gain / max(item.token_count, 1)),
+            item.compression_gain / max(item.token_count, 1),
             overlap,
-            _clamp015((state.prompt_tokens - item.span_start) / prompt),
-            _clamp015((item.span_end - item.span_start) / prompt),
+            (state.prompt_tokens - item.span_start) / prompt,
+            (item.span_end - item.span_start) / prompt,
             float(OperationKind.COMPRESS in item.valid_actions),
             float(item.is_candidate),
         )
@@ -133,17 +129,17 @@ def build_observation(
             mask[slot, a] = op in item.valid_actions
     global_features = np.array(
         (
-            _clamp015(state.turn / max_turns),
-            _clamp015(state.prompt_tokens / max(state.context_limit, 1)),
-            _clamp015(state.last_cached_fraction),
-            _clamp015(state.cache_read_multiplier),
-            _clamp015(state.cache_write_multiplier / 2.0),
+            min(state.turn / max_turns, 1.5),
+            min(state.prompt_tokens / max(state.context_limit, 1), 1.5),
+            state.last_cached_fraction,
+            min(state.cache_read_multiplier, 1.5),
+            min(state.cache_write_multiplier / 2.0, 1.5),
             float(state.cache_mode == "breakpoint"),
             n / MAX_ITEMS,
-            _clamp015(state.prefix_tokens / prompt),
-            _clamp015(budget_norm),
-            _clamp015(budget_remaining),
-            _clamp015(cap_headroom),
+            state.prefix_tokens / prompt,
+            min(budget_norm, 1.5),
+            min(max(budget_remaining, 0.0), 1.5),
+            min(max(cap_headroom, 0.0), 1.5),
         ),
         dtype=np.float32,
     )

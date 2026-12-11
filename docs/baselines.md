@@ -11,7 +11,6 @@ same `AgentEpisode` harness, and only choose actions inside the masks. Grids liv
 | `obs_masking` (must-beat) | replace tool outputs older than *M* turns with `[old observation omitted]`; keep thoughts/actions | M ∈ {0,1,2,3} |
 | `threshold_compaction` | no edits until the prompt exceeds *T* tokens; then compress every compressible item and prune the oldest tool outputs down to ≈ *T/2* | T ∈ {2500,3000,3500,4000} |
 | `cadoc_rule` | CADOC online commit rule (below) on tool outputs older than *M* turns | M ∈ {1,2,3} |
-| `break_even` | threshold-compaction candidate edit, committed only if saving >= (1 + margin) x cache-rebuild cost (below) | (T, margin, horizon_frac), grid T ∈ {2500..4000} × margin ∈ {0,1,2} × frac ∈ {0.5,0.25} |
 | `random` | random gate (p) and random valid per-item actions | p ∈ {0.1,0.3} |
 | `llmlingua` | LLMLingua-2 once on tool outputs older than *M* turns | optional extra, not installed by default |
 
@@ -48,37 +47,3 @@ Deviations:
 
 `tests/test_baselines.py::test_cadoc_rule_follows_eq14_ledger` checks the ledger and the
 commit condition turn by turn.
-
-## Break-even commit rule (`break_even`)
-
-Candidate edit: the same plan as `threshold_compaction` (shared helper `threshold_plan`,
-trigger `T`, compress everything compressible, prune oldest tool outputs down to `T/2`,
-only actions the masks allow). The rule commits it only if the saving beats the cache-rebuild cost.
-Prices are ratios to the base input price taken from the profile multipliers exposed in
-`ControllerState`; billing is still done by the cache simulator.
-
-- `N` = expected remaining calls = `max(1, round(horizon_frac * (max_turns - turn)))`, default
-  `horizon_frac = 0.5`. (`frac = 1` is the old upper bound and makes the rule identical to
-  threshold compaction on the toy env; `frac <= 0.1` blocks every edit.) Optional
-  `empirical=True`: `max(1, round(mean_len) - turn)` with `mean_len` the running mean of
-  episode lengths finished under this instance; it needs a reused instance, so under
-  `run_eval` (fresh policy per episode) it falls back to `horizon_frac`. Both use only the turn
-  counter and step budget, which the policy sees.
-- `R` = tokens removed by the plan; saving = `N * R * w_r` (removed tokens would otherwise be
-  cache-read on every later call; `w_r = 1` if `cache_mode == "none"`).
-- `S` = cached tokens after the first edited item that survive the edit
-  = `max(F - s - R, 0)`, `s` = start of the earliest edited item, `F` = cache frontier
-  (start of the newest turns, as in `CadocRule`).
-- rebuild = `S * max(w_w - w_r, 0)` (re-billed at write price instead of read price; 0 with no cache).
-- **Commit iff saving > 0 and saving >= (1 + margin) * rebuild.** Stateless, deterministic.
-
-Relation to Self-GC (arXiv:2607.00692v1): its commit rule is stated as
-`CommitBenefit ~ N_future (C - C') - L_cache_break - L_GC` with an operating threshold of 0.3
-that the authors call "an operating policy rather than a universal constant"; `L_cache_break`
-is not defined in the paper (per `docs/gaps_and_novelty.md`). This baseline is a
-re-implementation in spirit, not the paper's code: no planner LLM, no fold/recover cards, no
-`L_GC` term; `L_cache_break` is our explicit write-vs-read re-billing of the surviving
-suffix, and the `margin` plays the role of the threshold. Only the abstract rule is borrowed;
-check details against the PDF before the report.
-
-Tests: `tests/test_baselines.py::test_break_even_*`.

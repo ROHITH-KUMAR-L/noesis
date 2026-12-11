@@ -6,7 +6,6 @@ No silent fallbacks: an unknown spec or an unavailable backend raises
 
 from __future__ import annotations
 
-import threading
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol
 
@@ -79,7 +78,6 @@ class TiktokenTokenizer:
         self._encoding_name = encoding_name
         self._encoding: Any | None = None
         self._cache: dict[str, tuple[int, ...]] = {}
-        self._lock = threading.RLock()
 
     @property
     def name(self) -> str:
@@ -94,10 +92,9 @@ class TiktokenTokenizer:
         return str(getattr(tiktoken, "__version__", "unknown"))
 
     def _encoding_or_raise(self) -> Any:
-        with self._lock:
-            if self._encoding is None:
-                self._encoding = _load_tiktoken(self._encoding_name)
-            return self._encoding
+        if self._encoding is None:
+            self._encoding = _load_tiktoken(self._encoding_name)
+        return self._encoding
 
     def count(self, text: str) -> int:
         return len(self._encode_cached(text))
@@ -110,15 +107,14 @@ class TiktokenTokenizer:
         """Memoised encoding. BPE is a pure function of ``text``, so a cached
         result is identical to re-encoding; agent loops re-encode the same
         history messages and compressed candidates on every turn."""
-        with self._lock:
-            cache = self._cache
-            ids = cache.get(text)
-            if ids is None:
-                ids = tuple(self._encoding_or_raise().encode(text, disallowed_special=()))
-                if len(cache) >= _ENCODE_CACHE_SIZE:
-                    cache.clear()  # bounded memory; correctness never depends on hits
-                cache[text] = ids
-            return ids
+        cache = self._cache
+        ids = cache.get(text)
+        if ids is None:
+            ids = tuple(self._encoding_or_raise().encode(text, disallowed_special=()))
+            if len(cache) >= _ENCODE_CACHE_SIZE:
+                cache.clear()  # bounded memory; correctness never depends on hits
+            cache[text] = ids
+        return ids
 
 
 def build_tokenizer(spec: str = DEFAULT_TOKENIZER_SPEC) -> EncodingTokenizer:

@@ -39,10 +39,8 @@ class RewardConfig:
             raise ValueError("variant must be 'cache' or 'token'")
         if not (math.isfinite(self.z) and self.z > 0):
             raise ValueError("z must be a finite positive normaliser")
-        for name in ("lam", "task_reward", "overflow_penalty"):
-            value = getattr(self, name)
-            if not math.isfinite(value) or value < 0:
-                raise ValueError(f"{name} must be finite and >= 0")
+        if self.lam < 0 or self.overflow_penalty < 0:
+            raise ValueError("lam and overflow_penalty must be >= 0")
 
     def to_dict(self) -> dict[str, float | str]:
         return asdict(self)
@@ -90,8 +88,6 @@ def calibrate_z(
 ) -> float:
     """Mean full-history episode cost on the first ``CALIBRATION_TASKS`` train tasks."""
     ids = list(task_ids if task_ids is not None else env.task_ids("train")[:CALIBRATION_TASKS])
-    if not ids:
-        raise ValueError("calibration requires at least one task")
     totals = []
     for task_id in ids:
         episode = AgentEpisode(
@@ -99,10 +95,8 @@ def calibrate_z(
             tokenizer=tokenizer, profile=profile, config=loop_config, split="train",
         )  # fmt: skip
         episode.run(AlwaysKeepPolicy())
-        if not episode.turns or episode.terminal_reason == TerminalReason.FATAL_ERROR:
-            raise ValueError(f"calibration episode {task_id!r} aborted ({episode.terminal_reason})")
         totals.append(sum(step_cost(t, variant) for t in episode.turns))
     z = sum(totals) / len(totals)
-    if not (math.isfinite(z) and z > 0):
+    if not z > 0:
         raise ValueError("calibration produced a non-positive Z")
     return z

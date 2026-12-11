@@ -61,7 +61,6 @@ def run_policy_on_tasks(
     keep_episodes: bool = False,
     workers: int = 1,
     env_factory: Callable[[], AgentEnv] | None = None,
-    envs: Sequence[AgentEnv] | None = None,
 ) -> tuple[list[dict[str, Any]], list[AgentEpisode]]:
     """Run one method over (seed, task) pairs; one env per thread when possible.
 
@@ -70,17 +69,15 @@ def run_policy_on_tasks(
     """
     plan = [(seed, task_id) for seed in seeds for task_id in task_ids]
     workers = max(1, int(workers))
-    if envs is not None:
-        pool = list(envs)[: max(1, min(len(envs), len(plan)))]
-    elif workers == 1 or env_factory is None:
-        pool = [env]
+    if workers == 1 or env_factory is None:
+        envs = [env]
     else:
-        pool = [env] + [env_factory() for _ in range(min(workers, len(plan)) - 1)]
+        envs = [env] + [env_factory() for _ in range(min(workers, len(plan)) - 1)]
 
     def run_bucket(worker: int) -> list[tuple[int, dict[str, Any], AgentEpisode]]:
         out: list[tuple[int, dict[str, Any], AgentEpisode]] = []
-        worker_env = pool[worker]
-        for index in range(worker, len(plan), len(pool)):
+        worker_env = envs[worker]
+        for index in range(worker, len(plan), len(envs)):
             seed, task_id = plan[index]
             policy = make_policy()
             compressor: Compressor | None = getattr(policy, "compressor", None)
@@ -100,11 +97,11 @@ def run_policy_on_tasks(
             out.append((index, record, episode))
         return out
 
-    if len(pool) == 1 or len(plan) == 1:
+    if len(envs) == 1 or len(plan) == 1:
         results = run_bucket(0)
     else:
-        with ThreadPoolExecutor(max_workers=len(pool)) as executor:
-            buckets = list(executor.map(run_bucket, range(len(pool))))
+        with ThreadPoolExecutor(max_workers=len(envs)) as executor:
+            buckets = list(executor.map(run_bucket, range(len(envs))))
         results = [item for bucket in buckets for item in bucket]
 
     results.sort(key=lambda item: item[0])
@@ -151,14 +148,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not cfg.get("confirm_test"):
             print("note: running on the TEST split; this should happen once (plan.md §8)")
     env_name = args.env or cfg.get("env", "alfworld")
-    llm_name = args.llm or cfg.get("llm", "openai")
     env = build_env(env_name, **cfg.get("env_overrides", {}))
-    llm = build_llm(llm_name, allow_paid=args.allow_paid)
+    llm = build_llm(args.llm or cfg.get("llm", "openai"), allow_paid=args.allow_paid)
     profiles = args.profiles or cfg.get("profiles", ["anthropic-sonnet-5-5"])
     n_tasks = args.tasks or cfg.get("tasks", 60)
     seeds = args.seeds or cfg.get("seeds", [0, 1, 2])
     loop_config = build_loop_config(env_name, **cfg.get("loop", {}))
-    workers = max(1, int(args.workers or cfg.get("workers", 1)))
+    workers = args.workers or int(cfg.get("workers", 1))
     if args.smoke:
         n_tasks, seeds, profiles = 2, [0], profiles[:1]
         workers = 1
@@ -169,7 +165,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         grid = cfg.get("methods") or {m: None for m in BASELINES}
     tokenizer_spec = cfg.get("tokenizer", DEFAULT_TOKENIZER)
-    if env_name == "alfworld" and llm_name == "openai":
+    if env_name == "alfworld" and (args.llm or cfg.get("llm")) == "openai":
         served_model = os.environ.get("NOESIS_LLM_MODEL")
         if served_model:
             tokenizer_spec = f"hf:{served_model}"
@@ -179,11 +175,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     records_path = out_dir / "records.jsonl"
     if records_path.exists() and not args.overwrite:
         raise SystemExit(f"{records_path} exists; pass --overwrite to replace it")
-
-    env_pool = [env] + [
-        build_env(env_name, **cfg.get("env_overrides", {}))
-        for _ in range(min(workers, max(1, len(seeds) * len(task_ids))) - 1)
-    ]
 
     started = time.time()
     all_records: list[dict[str, Any]] = []
@@ -202,7 +193,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     llm=llm, tokenizer=tokenizer, loop_config=loop_config,
                     variant=_variant(method),
                     workers=workers,
-                    envs=env_pool,
+                    env_factory=lambda: build_env(env_name, **cfg.get("env_overrides", {})),
                 )  # fmt: skip
                 all_records.extend(records)
                 print(f"done {profile_name} {method} knob={knob} ({len(records)} episodes)")
@@ -262,19 +253,10 @@ def _policy_factory(
 
         if not checkpoint:
             raise SystemExit("--method ppo needs --checkpoint")
-        loaded = load_policy(checkpoint, greedy=True, edit_threshold=edit_threshold)
-        if hasattr(loaded, "net"):
-            def _make_ppo(_knob: Any) -> MemoryPolicy:
-                return type(loaded)(
-                    loaded.net,
-                    name=loaded.name,
-                    greedy=loaded.greedy,
-                    edit_threshold=loaded.edit_threshold,
-                )
-        else:
-            def _make_ppo(_knob: Any) -> MemoryPolicy:
-                return loaded
-        return _make_ppo, [f"{Path(checkpoint).stem}@t{edit_threshold:g}"]
+        return (
+            lambda _knob: load_policy(checkpoint, edit_threshold=edit_threshold),
+            [f"{Path(checkpoint).stem}@t{edit_threshold:g}"],
+        )
     if method not in BASELINES:
         raise SystemExit(f"unknown method {method!r}")
     default_grid: list[Any] = list(BASELINES[method][1]) or [None]

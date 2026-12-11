@@ -55,6 +55,10 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+# Report builders embed long HTML/SVG/LaTeX string literals.
+"scripts/build_*report.py" = ["E501"]
+
 [tool.mypy]
 python_version = "3.11"
 files = ["src", "tests"]

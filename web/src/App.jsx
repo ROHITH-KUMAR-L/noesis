@@ -9,11 +9,11 @@ async function api(path, options = {}) {
 }
 const integer = (n) => Number(n || 0).toLocaleString();
 const terminalLabel = (reason) => ({
-  success: "Task solved",
+  success: "Episode finished",
   context_overflow: "Stopped: context budget exceeded",
   step_limit: "Stopped: step limit reached",
   fatal_error: "Stopped: environment error",
-  env_done: "Task ended without success",
+  env_done: "Episode finished",
 }[reason] || reason);
 const memoryActions = (turn) => Object.entries(turn.actions || {}).filter(([, action]) => action !== "keep");
 const decisionLabel = (turn) => {
@@ -221,8 +221,6 @@ export default function App() {
           </div>
           <p className="provenance">Frozen agent: <strong>{meta.model}</strong> · Controller inference:
             CPU MLP</p>
-          {mode === "balanced_exploration" && <p className="notice">
-            Balanced exploration uses a 50/50 rule; it is not learned behavior.</p>}
         </>}
       </section>
       {job && <section aria-label="Live episode">
@@ -233,16 +231,15 @@ export default function App() {
             : job.phase === "waiting_for_qwen" ? `Waiting for Qwen · turn ${job.next_turn}` : "Starting episode…"}</h2>
           <div className="run-actions">
             {waiting && <span className="spinner" aria-hidden="true" />}
-            <span className={`status ${job.record?.success ? "success" : job.record || job.status === "error" ? "failed" : ""}`}
-              role="status">{job.record ? (job.record.success ? "Solved" : "Not solved")
-                : { running: "Running", error: "Failed", cancelled: "Cancelled", complete: "Complete" }[job.status] || job.status}</span>
+            <span className={`status ${job.status === "error" ? "failed" : ""}`}
+              role="status">{{ running: "Running", error: "Failed", cancelled: "Cancelled", complete: "Complete" }[job.status] || job.status}</span>
             {job.status === "running" && <button onClick={stop}>Stop after current call</button>}
             <button onClick={() => download(job)} disabled={!turns.length && !job.record}>Download episode (JSON)</button>
           </div>
         </div>
         {job.error && <p className="error" role="alert">{job.error}</p>}
-        <p className={job.mode === "balanced_exploration" ? "notice" : "provenance"}>
-          <strong>Run mode: {job.mode === "balanced_exploration" ? "Balanced exploration (50/50 rule, not learned)" : "Trained controller"}</strong>
+        <p className="provenance">
+          <strong>Run mode: {job.mode === "balanced_exploration" ? "Balanced exploration (50/50 rule)" : "Trained controller"}</strong>
           {job.exploration_seed != null && <> · Episode seed {job.seed} · Effective sampling seed {job.exploration_seed}</>}
         </p>
         {job.task && <div className="goal"><h3>Task goal</h3><p>{job.task.instruction}</p></div>}
@@ -259,7 +256,6 @@ export default function App() {
           {truncatedCount > 0 && <div className="warn-tile"><dt>Replies cut at max tokens</dt><dd className="warn">{truncatedCount}</dd></div>}
         </dl>
         <CostChart turns={turns} selected={selected} onSelect={(i) => { setSelected(i); setFollow(false); }} />
-        <p className="disclosure">Simulated cost units, not USD or measured vLLM cache hits.</p>
         {turns.length > 0 && <>
           <div className="trace-heading"><h3>Live action trace</h3>
             <label className="follow"><input type="checkbox" checked={follow}

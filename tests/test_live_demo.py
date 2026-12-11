@@ -131,7 +131,7 @@ def test_live_runner_uses_loaded_weights_and_cleans_up_with_missing_usage(
     class Responses(FixtureLLM):
         calls = 0
 
-        def generate(self, messages, *, max_tokens):
+        def generate(self, messages, *, max_tokens, stop=()):
             self.calls += 1
             response = super().generate(messages, max_tokens=max_tokens)
             return replace(response, usage={"completion_tokens": 10}

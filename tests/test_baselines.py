@@ -9,6 +9,7 @@ import pytest
 
 from memory_rl.baselines import (
     BASELINES,
+    BreakEven,
     CadocRule,
     ObservationMasking,
     SlidingWindow,
@@ -19,11 +20,11 @@ from memory_rl.baselines.llmlingua import llmlingua_available
 from memory_rl.baselines.rules import PLACEHOLDER
 from memory_rl.cost import CacheAwareCostMeter, get_profile
 from memory_rl.envs.agent_loop import AgentEpisode, LoopConfig
-from memory_rl.envs.policy_api import ControllerState, Decision, MemoryPolicy
+from memory_rl.envs.policy_api import ControllerState, Decision, ItemView, MemoryPolicy
 from memory_rl.evaluation.metrics import aggregate, bootstrap_ci, paired_difference_ci
 from memory_rl.evaluation.records import read_jsonl, validate_record
 from memory_rl.evaluation.run_eval import main as eval_main
-from memory_rl.memory import MemoryType, OperationKind, TestTokenizer
+from memory_rl.memory import MemoryStatus, MemoryType, OperationKind, TestTokenizer
 from tests.fakes import ContractEnv, FixtureLLM
 
 PROFILE = get_profile("anthropic-sonnet-5-5")
@@ -113,6 +114,89 @@ def test_cadoc_rule_follows_eq14_ledger() -> None:
         ledger = 0.0 if commit else ledger + w_r * gain
 
 
+def _be_state(
+    *, turn: int = 3, max_turns: int = 20, w_r: float = 0.1, w_w: float = 1.25,
+    mode: str = "automatic", masked: bool = False, mid: int = 6000, tail: int = 100,
+) -> ControllerState:  # fmt: skip
+    """Synthetic: two 2000-token tool outputs (compressible by 1500), protected mid, tail."""
+    items = []
+    for i in range(2):
+        valid = () if masked else (OperationKind.KEEP, OperationKind.COMPRESS, OperationKind.PRUNE)
+        items.append(ItemView(
+            memory_id=f"m{i}", memory_type=MemoryType.TOOL_RESULT, status=MemoryStatus.ACTIVE,
+            text="x", token_count=2000, turn_index=0, compression_count=0,
+            span_start=i * 2000, span_end=(i + 1) * 2000, valid_actions=valid,
+            compression_gain=0 if masked else 1500,
+        ))  # fmt: skip
+    items.append(ItemView(
+        memory_id="mid", memory_type=MemoryType.ASSISTANT, status=MemoryStatus.ACTIVE,
+        text="x", token_count=mid, turn_index=0, compression_count=0,
+        span_start=4000, span_end=4000 + mid, valid_actions=(), compression_gain=0,
+    ))  # fmt: skip
+    items.append(ItemView(
+        memory_id="tail", memory_type=MemoryType.ASSISTANT, status=MemoryStatus.ACTIVE,
+        text="x", token_count=tail, turn_index=turn, compression_count=0,
+        span_start=4000 + mid, span_end=4000 + mid + tail, valid_actions=(), compression_gain=0,
+    ))  # fmt: skip
+    return ControllerState(
+        turn=turn, max_turns=max_turns, instruction="", items=tuple(items),
+        prompt_tokens=4000 + mid + tail, prefix_tokens=0, context_limit=100_000,
+        last_cached_fraction=0.9, cache_read_multiplier=w_r, cache_write_multiplier=w_w,
+        cache_mode=mode,
+    )  # fmt: skip
+
+
+def test_break_even_never_edits_when_rebuild_exceeds_saving() -> None:
+    # one remaining call: saving = 1 * R * 0.1; rebuild = ~6000 surviving * 1.15
+    state = _be_state(turn=19, w_r=0.1, w_w=1.25)
+    assert not BreakEven(t=1000).decide(state).edit
+    # a huge margin blocks even a long horizon
+    assert not BreakEven(t=1000, margin=1000.0).decide(_be_state(turn=3)).edit
+    # below the trigger threshold: no plan, no edit
+    assert not BreakEven(t=10_000).decide(_be_state()).edit
+
+
+def test_break_even_edits_when_saving_dominates_and_formula_is_exact() -> None:
+    state = _be_state(turn=3, max_turns=40, w_r=0.1, w_w=1.0)
+    d = BreakEven(t=1000).decide(state)
+    assert d.edit and d.actions  # saving 38*removed*0.1 >> rebuild
+    # exact boundary with an explicit horizon: removed R=3000 (2 compress) then prune oldest
+    rule = BreakEven(t=1000, horizon_frac=0.0)
+    from memory_rl.baselines.rules import threshold_plan
+
+    _, removed = threshold_plan(state, 1000)
+    survivors = max(10_000 - 0 - removed, 0)  # frontier = tail start, first item at 0
+    rebuild = survivors * (1.0 - 0.1)
+    saving = removed * 0.1
+    assert rule.decide(state).edit == (saving >= rebuild)
+    # no-cache provider: rebuild is free, any saving commits
+    assert BreakEven(t=1000, horizon_frac=0.0).decide(_be_state(mode="none")).edit
+
+
+def test_break_even_respects_masks_and_only_uses_valid_actions() -> None:
+    assert not BreakEven(t=1000).decide(_be_state(masked=True)).edit
+    state = _be_state(turn=3, max_turns=40)
+    d = BreakEven(t=1000).decide(state)
+    valid = {i.memory_id: i.valid_actions for i in state.items}
+    assert all(a in valid[mid] for mid, a in d.actions.items())
+    assert not {"mid", "tail"} & set(d.actions)  # protected / non-candidate content untouched
+
+
+def test_break_even_end_to_end_valid_and_deterministic() -> None:
+    records = []
+    for _ in range(2):
+        episode = run(BreakEven(margin=0.5, t=300), limit=40_000)
+        record = episode.record(method="break_even", knob="0.5")
+        validate_record(record)
+        records.append(record)
+    for key in ("cost", "success", "turns", "edit_turns"):
+        if key in records[0]:
+            assert records[0][key] == records[1][key]
+    a, b = BreakEven(margin=0.5), BreakEven(margin=0.5)
+    st = _be_state(turn=3, max_turns=40)
+    assert a.decide(st) == b.decide(st)
+
+
 def test_every_baseline_respects_masks_and_produces_valid_records() -> None:
     for method, (_, grid) in BASELINES.items():
         for knob in grid or [None]:
@@ -160,3 +244,28 @@ def test_run_eval_writes_records_and_summary(tmp_path: Path, monkeypatch) -> Non
     assert aggregate(records)[0]["episodes"] == 6
     with pytest.raises(SystemExit, match="overwrite"):
         eval_main(args)
+
+
+def test_break_even_horizon_frac_and_empirical_estimate() -> None:
+    st = _be_state(turn=3, max_turns=43)
+    assert BreakEven(horizon_frac=0.5).expected_calls(st) == 20
+    assert BreakEven(horizon_frac=0.0).expected_calls(st) == 1
+    rule = BreakEven(empirical=True, horizon_frac=0.5)
+    assert rule.expected_calls(st) == 20  # no history: falls back to horizon_frac
+    for length in (10, 12):  # two finished episodes (mean 11)
+        rule.reset(0)
+        for turn in range(length):
+            rule.decide(_be_state(turn=turn, max_turns=43))
+    rule.reset(0)
+    assert rule.expected_calls(_be_state(turn=3, max_turns=43)) == 8
+    assert rule.expected_calls(_be_state(turn=30, max_turns=43)) == 1  # floor
+    # shrinking the horizon can only block edits, never add them
+    for frac in (1.0, 0.5, 0.25, 0.0):
+        edit = BreakEven(t=1000, horizon_frac=frac).decide(_be_state(turn=3, max_turns=40)).edit
+        if not BreakEven(t=1000, horizon_frac=1.0).decide(_be_state(turn=3, max_turns=40)).edit:
+            assert not edit
+
+
+def test_build_baseline_break_even_tuple_knob() -> None:
+    rule = build_baseline("break_even", [2500, 1.0, 0.25])
+    assert (rule.t, rule.margin, rule.horizon_frac) == (2500, 1.0, 0.25)  # type: ignore[attr-defined]

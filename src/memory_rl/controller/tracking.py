@@ -64,7 +64,10 @@ def render_final_plots(summary_path: str | Path, output_dir: str | Path) -> list
     out.mkdir(parents=True, exist_ok=True)
     fig, axis = plt.subplots(figsize=(7, 4.5))
     for row in rows:
-        axis.scatter(row["real_cost_mean"], row["success_mean"], label=str(row["method"]))
+        cost_val = row.get("cost_mean", row.get("real_cost_mean"))
+        knob = row.get("knob")
+        label = str(row["method"]) if knob in (None, "", "-") else f"{row['method']}({knob})"
+        axis.scatter(cost_val, row["success_mean"], label=label)
     axis.set(
         xlabel="Mean modeled cost (see run cost interpretation)",
         ylabel="Success rate",

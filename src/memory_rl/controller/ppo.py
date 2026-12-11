@@ -19,7 +19,12 @@ import torch
 
 from memory_rl.controller.env import ControllerEnv
 from memory_rl.controller.features import Observation
-from memory_rl.controller.policy import ControllerNet, ObsBatch, act, evaluate_actions
+from memory_rl.controller.policy import (
+    ControllerNet,
+    ObsBatch,
+    _act_joint,
+    evaluate_actions,
+)
 
 
 class NonFiniteError(FloatingPointError):
@@ -63,6 +68,8 @@ class Rollout:
     gate: list[int] = field(default_factory=list)
     items: list[np.ndarray] = field(default_factory=list)
     log_prob: list[float] = field(default_factory=list)
+    gate_log_prob: list[float] = field(default_factory=list)
+    item_log_prob_mean: list[float] = field(default_factory=list)
     value: list[float] = field(default_factory=list)
     reward: list[float] = field(default_factory=list)
     done: list[bool] = field(default_factory=list)
@@ -106,13 +113,15 @@ def _run_episode(
     info: dict[str, Any] = {}
     while not done:
         assert obs is not None
-        gate, items, logp, value = act(net, obs, greedy=False, generator=generator)
+        gate, items, joint = _act_joint(net, obs, greedy=False, generator=generator)
         next_obs, reward, done, info = cenv.step(gate, items)
         rollout.obs.append(obs)
         rollout.gate.append(gate)
         rollout.items.append(items)
-        rollout.log_prob.append(logp)
-        rollout.value.append(value)
+        rollout.log_prob.append(float(joint.log_prob[0]))
+        rollout.gate_log_prob.append(float(joint.gate_log_prob[0]))
+        rollout.item_log_prob_mean.append(float(joint.item_log_prob_mean[0]))
+        rollout.value.append(float(joint.value[0]))
         rollout.reward.append(reward)
         rollout.done.append(done)
         obs = next_obs
@@ -130,6 +139,8 @@ def _merge(parts: list[Rollout]) -> Rollout:
         merged.gate.extend(part.gate)
         merged.items.extend(part.items)
         merged.log_prob.extend(part.log_prob)
+        merged.gate_log_prob.extend(part.gate_log_prob)
+        merged.item_log_prob_mean.extend(part.item_log_prob_mean)
         merged.value.extend(part.value)
         merged.reward.extend(part.reward)
         merged.done.extend(part.done)
@@ -208,6 +219,19 @@ def collect(
     return _merge(ordered)
 
 
+def _minibatch_slices(n: int, minibatch_size: int) -> list[tuple[int, int]]:
+    """Split ``n`` samples into slices, merging a tiny trailing remainder into the previous one."""
+    if n <= minibatch_size:
+        return [(0, n)]
+    slices = [(start, min(start + minibatch_size, n)) for start in range(0, n, minibatch_size)]
+    min_tail = max(2, minibatch_size // 4)
+    if len(slices) >= 2 and (slices[-1][1] - slices[-1][0]) < min_tail:
+        prev_start, _ = slices[-2]
+        _, last_end = slices.pop()
+        slices[-1] = (prev_start, last_end)
+    return slices
+
+
 def update(
     net: ControllerNet,
     optimizer: torch.optim.Optimizer,
@@ -228,25 +252,43 @@ def update(
     batch = ObsBatch.from_observations(rollout.obs).to(device)
     gate = torch.as_tensor(rollout.gate, dtype=torch.long, device=device)
     items = torch.as_tensor(np.stack(rollout.items), dtype=torch.long, device=device)
-    old_logp = torch.as_tensor(rollout.log_prob, dtype=torch.float32, device=device)
+    if len(rollout.gate_log_prob) == len(rollout):
+        old_gate_lp = torch.as_tensor(rollout.gate_log_prob, dtype=torch.float32, device=device)
+        old_item_lp = torch.as_tensor(
+            rollout.item_log_prob_mean, dtype=torch.float32, device=device
+        )
+    else:
+        with torch.no_grad():
+            old_joint = evaluate_actions(net(batch), batch, gate, items)
+        old_gate_lp = old_joint.gate_log_prob
+        old_item_lp = old_joint.item_log_prob_mean
     adv_t = torch.as_tensor(adv_n, dtype=torch.float32, device=device)
     ret_t = torch.as_tensor(returns, dtype=torch.float32, device=device)
 
     net.train()
     stats: dict[str, list[float]] = {"policy_loss": [], "value_loss": [], "entropy": [], "kl": []}
     n = len(rollout)
+    slices = _minibatch_slices(n, config.minibatch_size)
     for _ in range(config.epochs):
         order = rng.permutation(n)
-        for start in range(0, n, config.minibatch_size):
-            idx = torch.as_tensor(order[start : start + config.minibatch_size], device=device)
+        for start, end in slices:
+            idx = torch.as_tensor(order[start:end], device=device)
             mb = batch.index(idx)
             out = net(mb)
             joint = evaluate_actions(out, mb, gate[idx], items[idx])
-            ratio = torch.exp(joint.log_prob - old_logp[idx])
             a = adv_t[idx]
-            policy_loss = -torch.min(
-                ratio * a, torch.clamp(ratio, 1 - config.clip, 1 + config.clip) * a
-            ).mean()
+            # Clip gate and mean-item ratios separately so high-candidate EDIT turns
+            # do not saturate PPO clipping or scale item gradients by O(N_cand).
+            gate_ratio = torch.exp(joint.gate_log_prob - old_gate_lp[idx])
+            gate_surr = torch.min(
+                gate_ratio * a, torch.clamp(gate_ratio, 1 - config.clip, 1 + config.clip) * a
+            )
+            item_ratio = torch.exp(joint.item_log_prob_mean - old_item_lp[idx])
+            edit = (gate[idx] == 1).float()
+            item_surr = edit * torch.min(
+                item_ratio * a, torch.clamp(item_ratio, 1 - config.clip, 1 + config.clip) * a
+            )
+            policy_loss = -(gate_surr + item_surr).mean()
             value_loss = 0.5 * (joint.value - ret_t[idx]).pow(2).mean()
             entropy = joint.entropy.mean()
             loss = policy_loss + config.value_coef * value_loss - config.entropy_coef * entropy
@@ -259,7 +301,14 @@ def update(
             stats["policy_loss"].append(policy_loss.item())
             stats["value_loss"].append(value_loss.item())
             stats["entropy"].append(entropy.item())
-            stats["kl"].append((old_logp[idx] - joint.log_prob).mean().item())
+            stats["kl"].append(
+                (
+                    (old_gate_lp[idx] - joint.gate_log_prob)
+                    + (old_item_lp[idx] - joint.item_log_prob_mean)
+                )
+                .mean()
+                .item()
+            )
     for param in net.parameters():
         if not torch.isfinite(param).all():
             raise NonFiniteError("non-finite network weights after update")

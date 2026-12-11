@@ -17,6 +17,7 @@ from memory_rl.web.live import (
     checkpoint_catalog,
     run_episode,
     task_catalog,
+    task_type,
 )
 
 ROOT = Path(os.environ.get("NOESIS_ROOT", Path(__file__).resolve().parents[3]))
@@ -44,8 +45,8 @@ def meta() -> dict[str, Any]:
         return {
             "env": "alfworld", "split": "valid_seen", "model": config.model,
             "tasks": [
-                {"id": key, "label": f"Validation task {i + 1}"}
-                for i, key in enumerate(tasks)
+                {"id": key, "label": f"Validation task {i + 1} · {task_type(task)}"}
+                for i, (key, task) in enumerate(tasks.items())
             ],
             "checkpoints": [
                 {

@@ -1,0 +1,29 @@
+# N4: do method rankings survive changes to the cache model?
+# Every variant is derived from a real pricing profile by overriding cache-model
+# fields only (never input/output prices) and is marked illustrative. Each method
+# is RE-RUN per variant (not re-priced): cache-aware policies (CADOC, ...) read
+# the profile's multipliers, so their decisions and trajectories change with it.
+env: alfworld
+llm: openai
+split: valid
+tasks: 20
+seeds: [0, 1, 2]
+workers: 12
+tokenizer: hf:Qwen/Qwen2.5-14B-Instruct-AWQ
+loop: {context_limit_tokens: 6000, max_output_tokens: 256}
+out: results/robustness_valid
+methods:
+  full_history: null
+  obs_masking: [0, 1, 2]
+  threshold_compaction: [3000, 4000]
+  cadoc_rule: [1, 2]
+reference_profile: anthropic-sonnet-5-5   # real profile(s) a variant is compared against = its own base
+variants:
+  - {name: ttl_short, base: anthropic-sonnet-5-5, set: {ttl_seconds: 5}}  # entries die within ~3 toy calls
+  - {name: ttl_long, base: anthropic-sonnet-5-5, set: {ttl_seconds: 3600}}
+  - {name: write_1p0, base: anthropic-sonnet-5-5, set: {cache_write_multiplier: 1.0}}
+  - {name: write_2p0, base: anthropic-sonnet-5-5, set: {cache_write_multiplier: 2.0}}
+  - {name: automatic_lcp, base: anthropic-sonnet-5-5, set: {mode: automatic}}
+  - {name: min_cache_2048, base: anthropic-sonnet-5-5, set: {min_cacheable_tokens: 2048}}
+  - {name: gpt61_write_1p0, base: openai-gpt-6-1-sol, set: {cache_write_multiplier: 1.0}}
+  - {name: gpt61_breakpoint, base: openai-gpt-6-1-sol, set: {mode: breakpoint}}

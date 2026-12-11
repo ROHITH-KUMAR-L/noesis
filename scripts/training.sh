@@ -17,7 +17,7 @@
 #
 # Tunables (env): MAIN_UPDATES, SWEEP_UPDATES, SWEEP_VALIDATE_EVERY,
 #   SWEEP_PATIENCE, MAIN_PATIENCE, MAIN_SEEDS, WORKERS, GATE_TASKS,
-#   GATE_THRESHOLD, ALLOW_NO_IMPROVEMENT=1, NOESIS_SKIP_SERVE=1, HF_REPO_PREFIX.
+#   GATE_THRESHOLD, ALLOW_NO_IMPROVEMENT=1, NOESIS_SKIP_SERVE=1, HF_REPO.
 set -euo pipefail
 export PYTHONUNBUFFERED=1
 
@@ -79,7 +79,7 @@ if [ "$UPLOAD" = "0" ]; then
 fi
 if [ "$UPLOAD" = "1" ] && [ "$WANTS_UPLOAD" = "1" ] && [ -z "${HF_TOKEN:-}" ]; then
   printf 'Hugging Face token (hidden; for checkpoint upload): '
-  read -rs HF_TOKEN; printf '\n'
+  read -rs HF_TOKEN || true; printf '\n'
 fi
 if [ "$UPLOAD" = "1" ] && [ "$WANTS_UPLOAD" = "1" ]; then
   [ -n "${HF_TOKEN:-}" ] || die "HF_TOKEN is empty"
@@ -95,7 +95,7 @@ fi
 
 # Account lookup is not required for the fixed repository. Hub errors during
 # upload leave recovery.pt intact; retrying --resume does not retrain.
-HF_REPO="rohithkumarl/noesis"
+HF_REPO="${HF_REPO:-rohithkumarl/noesis}"
 
 RUN_DIR="${RUN_DIR:-results/run_$(date +%Y%m%d_%H%M%S)}"
 mkdir -p "$RUN_DIR/logs" "$RUN_DIR/stages"
@@ -118,7 +118,7 @@ log "run configuration"
   echo "model: ${NOESIS_LLM_MODEL:-unset}"
   echo "endpoints: ${NOESIS_LLM_BASE_URL:-unset} ${NOESIS_LLM_BASE_URLS:-}"
   echo "workers: $WORKERS  main_updates: $MAIN_UPDATES  seeds: $MAIN_SEEDS"
-  command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader
+  (command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader) || echo "nvidia-smi: unavailable"
   "$PY" -c 'import torch,sys; print("torch", torch.__version__, "cuda", torch.cuda.is_available(), "gpus", torch.cuda.device_count())'
 } | tee "$RUN_DIR/config.txt"
 
@@ -170,7 +170,7 @@ run_gate() {
   "$PY" -m memory_rl.evaluation.run_eval \
     --config "$EVAL_CONFIG" --llm openai --allow-paid \
     --split valid --tasks "$GATE_TASKS" --seeds 0 --workers "$WORKERS" \
-    --method full_history --out "$RUN_DIR/gate" \
+    --method full_history --out "$RUN_DIR/gate" --overwrite \
     2>&1 | tee "$RUN_DIR/logs/gate.log"
   local success
   success="$(summary_success "$RUN_DIR/gate/summary.json")"
@@ -312,7 +312,7 @@ run_final() {
   "$PY" -m memory_rl.evaluation.run_eval \
     --config "$EVAL_CONFIG" --llm openai --allow-paid \
     --split test --tasks 134 --seeds 0 --workers "$WORKERS" \
-    --out "$RUN_DIR/final/baselines" \
+    --out "$RUN_DIR/final/baselines" --overwrite \
     2>&1 | tee "$RUN_DIR/logs/final_baselines.log"
 
   for variant in cache token; do
@@ -322,7 +322,7 @@ run_final() {
       --config "$EVAL_CONFIG" --llm openai --allow-paid \
       --split test --tasks 134 --seeds 0 1 2 --workers "$WORKERS" \
       --method "ppo_$variant" --checkpoint "$ckpt" \
-      --out "$RUN_DIR/final/ppo_$variant" \
+      --out "$RUN_DIR/final/ppo_$variant" --overwrite \
       2>&1 | tee "$RUN_DIR/logs/final_ppo_$variant.log"
   done
 

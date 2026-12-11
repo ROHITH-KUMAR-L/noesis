@@ -152,6 +152,8 @@ class JointEval:
     log_prob: torch.Tensor  # [B]
     entropy: torch.Tensor  # [B]
     value: torch.Tensor  # [B]
+    gate_log_prob: torch.Tensor  # [B]
+    item_log_prob_mean: torch.Tensor  # [B]
 
 
 def evaluate_actions(
@@ -165,25 +167,23 @@ def evaluate_actions(
     item_logp_all = torch.log_softmax(out.item_logits, dim=-1)  # [B, M, 3]
     item_lp = item_logp_all.gather(2, items.unsqueeze(-1)).squeeze(-1)  # [B, M]
     cand = obs.candidate.float()
+    n_cand = cand.sum(-1).clamp(min=1.0)
     item_p = item_logp_all.exp()
     item_ent = -(item_p * item_logp_all.clamp(min=-50)).sum(-1)  # [B, M]
     edit = (gate == 1).float()
     log_prob = gate_lp + edit * (item_lp * cand).sum(-1)
-    entropy = gate_ent + edit * (item_ent * cand).sum(-1) / cand.sum(-1).clamp(min=1.0)
-    return JointEval(log_prob, entropy, out.value)
+    item_log_prob_mean = edit * (item_lp * cand).sum(-1) / n_cand
+    # Weight item entropy by detached p(EDIT) so item_head stays regularized on
+    # NO_EDIT streaks without incentivizing gate_head to pick EDIT just for entropy.
+    entropy = gate_ent + gate_p[:, 1].detach() * (item_ent * cand).sum(-1) / n_cand
+    return JointEval(log_prob, entropy, out.value, gate_lp, item_log_prob_mean)
 
 
 @torch.no_grad()
-def act(
+def _act_joint(
     net: ControllerNet, obs: Observation, *, greedy: bool, generator: torch.Generator | None,
     edit_threshold: float = 0.5,
-) -> tuple[int, np.ndarray, float, float]:
-    """Sample (or decode) one joint action. Returns gate, item actions, log-prob, value.
-
-    Greedy decoding edits when ``p(EDIT) >= edit_threshold`` (default: argmax at
-    0.5). A lower threshold is a validation-tuned deployment choice, not a
-    retrained policy; it is recorded with every evaluated result.
-    """
+) -> tuple[int, np.ndarray, JointEval]:
     if not 0.0 < edit_threshold <= 1.0:
         raise ValueError("edit_threshold must be in (0, 1]")
     batch = ObsBatch.from_observations([obs]).to(next(net.parameters()).device)
@@ -197,9 +197,24 @@ def act(
         probs = torch.softmax(out.item_logits[0], -1)  # [M, 3]
         items = torch.multinomial(probs, 1, generator=generator)[:, 0].unsqueeze(0)
     joint = evaluate_actions(out, batch, gate, items)
-    return (
-        int(gate[0]), items[0].cpu().numpy().copy(), float(joint.log_prob[0]), float(out.value[0])
+    return int(gate[0]), items[0].cpu().numpy().copy(), joint
+
+
+@torch.no_grad()
+def act(
+    net: ControllerNet, obs: Observation, *, greedy: bool, generator: torch.Generator | None,
+    edit_threshold: float = 0.5,
+) -> tuple[int, np.ndarray, float, float]:
+    """Sample (or decode) one joint action. Returns gate, item actions, log-prob, value.
+
+    Greedy decoding edits when ``p(EDIT) >= edit_threshold`` (default: argmax at
+    0.5). A lower threshold is a validation-tuned deployment choice, not a
+    retrained policy; it is recorded with every evaluated result.
+    """
+    gate, items, joint = _act_joint(
+        net, obs, greedy=greedy, generator=generator, edit_threshold=edit_threshold
     )
+    return gate, items, float(joint.log_prob[0]), float(joint.value[0])
 
 
 # --- checkpoints & deployable policy ----------------------------------------------------
@@ -258,12 +273,24 @@ class PPOMemoryPolicy:
     def decide(self, state: ControllerState) -> Decision:
         from memory_rl.controller.env import decision_from_arrays
 
+        device = next(self.net.parameters()).device
+        if self._gen.device != device:
+            self._gen = torch.Generator(device=device).manual_seed(int(self._gen.initial_seed()))
         obs = build_observation(state)
         gate, items, _, _ = act(
             self.net, obs, greedy=self.greedy, generator=self._gen,
             edit_threshold=self.edit_threshold,
         )
         return decision_from_arrays(obs, gate, items)
+
+    @torch.no_grad()
+    def edit_probability(self, state: ControllerState) -> float | None:
+        """Gate p(EDIT) for display; None when no item is editable (gate forced off)."""
+        obs = build_observation(state)
+        batch = ObsBatch.from_observations([obs]).to(next(self.net.parameters()).device)
+        if not bool(batch.candidate.any()):
+            return None
+        return float(torch.softmax(self.net(batch).gate_logits, -1)[0, 1])
 
 
 def load_policy(

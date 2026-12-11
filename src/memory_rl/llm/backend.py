@@ -15,14 +15,14 @@ Decoding is temperature 0. Paid calls require an explicit opt-in by the caller
 
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import os
 import random
 import threading
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,13 +47,16 @@ class LLMResponse:
     latency_s: float
     output_tokens: int | None = None  # provider-reported, if any
     usage: dict[str, Any] = field(default_factory=dict)  # raw provider usage
+    finish_reason: str | None = None  # "length" means the reply hit max_tokens
 
 
 class LLMBackend(Protocol):
     @property
     def name(self) -> str: ...
 
-    def generate(self, messages: Sequence[ChatMessage], *, max_tokens: int) -> LLMResponse: ...
+    def generate(
+        self, messages: Sequence[ChatMessage], *, max_tokens: int, stop: Sequence[str] = ()
+    ) -> LLMResponse: ...
 
 
 def load_dotenv(path: str | Path = DEFAULT_DOTENV) -> dict[str, str]:
@@ -110,7 +113,8 @@ class LLMConfig:
     #: queue behind long prefills. 60 s was too tight for a 12-worker batch.
     timeout_s: float = 180.0
     max_retries: int = 3
-    #: Further endpoints (vLLM replicas) used round-robin for load spreading.
+    #: Further endpoints (vLLM replicas). Each worker thread is pinned to one
+    #: replica (assigned round-robin) so its prefix cache stays warm.
     extra_base_urls: tuple[str, ...] = ()
 
     @property
@@ -142,7 +146,7 @@ class LLMConfig:
             base_url=base_url,
             api_key=os.environ["NOESIS_LLM_API_KEY"],
             model=os.environ["NOESIS_LLM_MODEL"],
-            max_calls=int(os.environ.get("NOESIS_LLM_MAX_CALLS", "200")),
+            max_calls=_nonnegative_int("NOESIS_LLM_MAX_CALLS", 200),
             timeout_s=timeout_s,
             max_retries=max_retries,
             extra_base_urls=tuple(url for url in extra if url != base_url),
@@ -157,7 +161,7 @@ class LLMConfig:
 
 
 class OpenAICompatibleBackend:
-    """Blocking chat-completions client with retries and a call cap."""
+    """Blocking chat-completions client with retries, keep-alive pooling and a call cap."""
 
     def __init__(self, config: LLMConfig) -> None:
         self.config = config
@@ -165,13 +169,19 @@ class OpenAICompatibleBackend:
         # Episodes roll out on several threads; the cap must not be overrun by a race.
         self._call_lock = threading.Lock()
         self._url_cursor = 0
+        self._local = threading.local()
 
     @property
     def name(self) -> str:
         return f"openai-compatible:{self.config.model}"
 
-    def _take_call(self) -> tuple[str, int]:
-        """Reserve one call and pick an endpoint (round-robin across replicas)."""
+    def _take_call(self, attempt: int = 0) -> tuple[str, int]:
+        """Reserve one call and pick an endpoint.
+
+        Each worker thread is pinned to one replica (assigned round-robin on first
+        use) so consecutive turns of an episode reuse that replica's prefix cache.
+        Retries move to the next replica.
+        """
         urls = self.config.urls
         with self._call_lock:
             if self.calls >= self.config.max_calls:
@@ -179,44 +189,124 @@ class OpenAICompatibleBackend:
                     f"call cap reached ({self.config.max_calls}); raise NOESIS_LLM_MAX_CALLS"
                 )
             self.calls += 1
-            index = self._url_cursor % len(urls)
-            self._url_cursor += 1
-        return urls[index], self.calls
+            call_num = self.calls
+            home = getattr(self._local, "replica", None)
+            if home is None:
+                home = self._url_cursor
+                self._url_cursor += 1
+                self._local.replica = home
+        return urls[(home + attempt) % len(urls)], call_num
 
-    def generate(self, messages: Sequence[ChatMessage], *, max_tokens: int) -> LLMResponse:
-        payload = {
+    def _conns(self) -> dict[str, http.client.HTTPConnection]:
+        conns = getattr(self._local, "conns", None)
+        if conns is None:
+            conns = {}
+            self._local.conns = conns
+        return conns  # type: ignore[no-any-return]
+
+    def _drop_conn(self, base_url: str) -> None:
+        conn = self._conns().pop(base_url, None)
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    def _post_json(
+        self, base_url: str, body: bytes
+    ) -> tuple[int, bytes]:
+        parsed = urllib.parse.urlsplit(f"{base_url}/chat/completions")
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise LLMError(f"unsupported LLM base URL: {base_url!r}")
+        path = parsed.path or "/chat/completions"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.config.api_key}",
+            "User-Agent": "noesis-memory-rl/0.1",
+            "Connection": "keep-alive",
+        }
+        conn = self._conns().get(base_url)
+        if conn is not None:
+            # A pooled socket may have been closed by the server while idle; retry
+            # once on a fresh connection instead of paying a backoff sleep.
+            try:
+                return self._send(conn, base_url, path, body, headers)
+            except (ConnectionError, http.client.RemoteDisconnected, http.client.BadStatusLine):
+                self._drop_conn(base_url)
+        return self._send(self._new_conn(parsed, base_url), base_url, path, body, headers)
+
+    def _new_conn(
+        self, parsed: urllib.parse.SplitResult, base_url: str
+    ) -> http.client.HTTPConnection:
+        conn: http.client.HTTPConnection
+        if parsed.scheme == "https":
+            conn = http.client.HTTPSConnection(
+                parsed.hostname or "", parsed.port, timeout=self.config.timeout_s
+            )
+        else:
+            conn = http.client.HTTPConnection(
+                parsed.hostname or "", parsed.port, timeout=self.config.timeout_s
+            )
+        self._conns()[base_url] = conn
+        return conn
+
+    def _send(
+        self,
+        conn: http.client.HTTPConnection,
+        base_url: str,
+        path: str,
+        body: bytes,
+        headers: dict[str, str],
+    ) -> tuple[int, bytes]:
+        conn.request("POST", path, body=body, headers=headers)
+        response = conn.getresponse()
+        raw = response.read()
+        if response.will_close:
+            self._drop_conn(base_url)
+        return response.status, raw
+
+    def generate(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        max_tokens: int,
+        stop: Sequence[str] = (),
+    ) -> LLMResponse:
+        payload: dict[str, Any] = {
             "model": self.config.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "temperature": 0,
             "max_tokens": max_tokens,
         }
+        if stop:
+            payload["stop"] = list(stop)
         body = json.dumps(payload).encode("utf-8")
         last_error: Exception | None = None
         attempts = self.config.max_retries + 1
         for attempt in range(attempts):
-            base_url, _call = self._take_call()
-            request = urllib.request.Request(
-                f"{base_url}/chat/completions",
-                data=body,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self.config.api_key}",
-                    "User-Agent": "noesis-memory-rl/0.1",
-                },
-                method="POST",
-            )
+            base_url, _call = self._take_call(attempt)
             start = time.monotonic()
             try:
-                with urllib.request.urlopen(request, timeout=self.config.timeout_s) as response:
-                    parsed = json.loads(response.read().decode("utf-8"))
-                latency = time.monotonic() - start
-                return self._parse(parsed, latency)
-            except urllib.error.HTTPError as exc:
-                last_error = exc
-                if exc.code < 500 and exc.code != 429:
-                    detail = exc.read().decode("utf-8", "replace")[:500]
-                    raise LLMError(f"LLM request failed with HTTP {exc.code}: {detail}") from exc
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+                status, raw = self._post_json(base_url, body)
+                if status >= 400:
+                    if status < 500 and status != 429:
+                        detail = raw.decode("utf-8", "replace")[:500]
+                        raise LLMError(f"LLM request failed with HTTP {status}: {detail}")
+                    last_error = LLMError(f"HTTP {status}")
+                else:
+                    parsed = json.loads(raw.decode("utf-8"))
+                    latency = time.monotonic() - start
+                    return self._parse(parsed, latency)
+            except (
+                TimeoutError,
+                ConnectionError,
+                OSError,
+                http.client.HTTPException,
+                json.JSONDecodeError,
+            ) as exc:
+                self._drop_conn(base_url)
                 last_error = exc
             if attempt + 1 < attempts:
                 # Jitter avoids all workers retrying in lockstep and re-queueing
@@ -230,7 +320,8 @@ class OpenAICompatibleBackend:
     @staticmethod
     def _parse(body: dict[str, Any], latency: float) -> LLMResponse:
         try:
-            text = body["choices"][0]["message"]["content"] or ""
+            choice = body["choices"][0]
+            text = choice["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"unexpected response shape: {str(body)[:300]}") from exc
         usage = body.get("usage") or {}
@@ -240,4 +331,5 @@ class OpenAICompatibleBackend:
             latency_s=latency,
             output_tokens=int(output) if output is not None else None,
             usage=usage,
+            finish_reason=choice.get("finish_reason"),
         )

@@ -2,12 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import "./styles.css";
 
 async function api(path, options = {}) {
-  const response = await fetch(path, options);
-  const body = await response.json();
+  let response;
+  try { response = await fetch(path, options); } catch {
+    throw new Error("Cannot reach the Noesis server. Start it with scripts/demo.sh, or open a saved episode.");
+  }
+  const body = await response.json().catch(() => {
+    throw new Error(`The Noesis server did not answer (${response.status}). Start it with scripts/demo.sh, or open a saved episode.`);
+  });
   if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
   return body;
 }
 const integer = (n) => Number(n || 0).toLocaleString();
+const pct = (x) => `${(100 * (x || 0)).toFixed(0)}%`;
+const pad = (n) => String(n).padStart(2, "0");
 const terminalLabel = (reason) => ({
   success: "Episode finished",
   context_overflow: "Stopped: context budget exceeded",
@@ -19,8 +26,9 @@ const memoryActions = (turn) => Object.entries(turn.actions || {}).filter(([, ac
 const decisionLabel = (turn) => {
   const changed = memoryActions(turn);
   return changed.length ? changed.map(([id, action]) => `${action.toUpperCase()} ${id}`).join(", ")
-    : turn.edit ? "KEEP items (EDIT gate)" : "KEEP history (NO_EDIT)";
+    : turn.edit ? "Keep items" : "Keep history";
 };
+const actionText = (t) => t.llm_text.match(/Action:\s*(.+)/i)?.[1] || (t.cost ? "No valid action" : "Prompt not sent");
 
 const COST_PARTS = [
   ["input_cost", "Uncached input", "var(--c-input)"],
@@ -32,27 +40,77 @@ const cachedShare = (turn) => (turn.cost?.prompt_tokens ? turn.cost.cached_token
 const isEditTurn = (turn) => memoryActions(turn).length > 0;
 const turnCost = (turn) => COST_PARTS.reduce((sum, [key]) => sum + (turn.cost?.[key] || 0), 0);
 
+const METHODS = [
+  ["trained", "Noesis controller", "The trained PPO controller decides before every call whether to edit memory."],
+  ["full_history", "No controller", "The usual agent: every past step is resent unchanged. Use this as the baseline."],
+  ["sliding_window", "Sliding window", "Rule: drops every step older than the last two turns."],
+  ["obs_masking", "Observation masking", "Rule: replaces observations older than two turns with a short placeholder."],
+  ["threshold_compaction", "Threshold compaction", "Rule: above 3,500 prompt tokens, compresses and prunes old observations."],
+  ["balanced_exploration", "Forced edits (demo)", "Above 80% prompt fill, compresses or prunes the oldest observation by coin flip."],
+];
+const SAMPLE = import.meta.env.VITE_SAMPLE === "1";
+const methodName = (mode) => METHODS.find(([key]) => key === mode)?.[1] || mode;
+const STORE_KEY = "noesis-comparison-v1";
+const loadRuns = () => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; } };
+
+const PIPELINE = [
+  ["Memory check", "The controller picks KEEP, COMPRESS or PRUNE for each old step, or leaves the history alone."],
+  ["Model call", "The frozen Qwen 14B model reads the history and chooses the next action."],
+  ["Environment", "ALFWorld, a text household simulator, carries out the action and reports back."],
+  ["Bill", "A cache simulator prices the call. An unchanged prompt start is cheap; text after an edit is billed in full."],
+];
+const GLOSSARY = [
+  ["Turn", "One model call followed by one action in the household."],
+  ["KEEP · COMPRESS · PRUNE", "Leave a past step as is, shorten it to the first words of each line, or remove it from the prompt."],
+  ["Edit gate", "The controller's probability of editing this turn. It edits only at or above the threshold."],
+  ["Prompt cache", "Servers reuse a prompt start they have already seen and bill it at a discount. Editing an early step breaks that reuse for everything after it."],
+  ["Cached share", "The fraction of prompt tokens billed at the cheaper cached rate."],
+  ["Simulated cost", "Illustrative units from the cache simulator, not money."],
+  ["Context budget", "The longest prompt allowed, 6,000 tokens. A run that outgrows it stops."],
+  ["Seed", "Fixes randomness, so runs on the same task and seed are directly comparable."],
+];
+
+const TABS = [["overview", "Overview"], ["run", "Run"], ["compare", "Compare"], ["guide", "Guide"]];
+const tabFromHash = () => {
+  const hash = window.location.hash.slice(1);
+  if (hash.startsWith("episode=")) return "run";
+  return TABS.some(([key]) => key === hash) ? hash : "overview";
+};
+
+function summarize(job) {
+  const r = job.record;
+  return {
+    id: job.id, task: job.task?.id, seed: job.seed, mode: job.mode,
+    reason: r.terminal_reason, calls: r.llm_calls, tokens: r.prompt_tokens_total,
+    cached: r.prompt_tokens_total ? r.cached_tokens_total / r.prompt_tokens_total : 0,
+    cost: r.total_cost, edits: r.edits, latency: r.latency_s,
+    controllerMs: r.controller_decisions ? (1000 * r.controller_latency_s) / r.controller_decisions : null,
+  };
+}
+
 function CostChart({ turns, selected, onSelect }) {
   const billed = turns.filter((t) => t.cost);
   if (!billed.length) return null;
   const max = Math.max(...turns.map(turnCost)) || 1;
-  const editTurns = turns.filter(isEditTurn).length;
   const tickEvery = turns.length <= 20 ? 1 : turns.length <= 60 ? 5 : 10;
   return (
     <figure className="chart">
       <figcaption>
-        <span><strong>Simulated cost per turn</strong> · split by cache outcome · ▲ memory edit</span>
-        <span>Tallest bar: {max.toFixed(5)} units</span>
+        <h3>Cost per turn</h3>
+        <ul className="legend">
+          {COST_PARTS.map(([k, label, color]) => <li key={k}><i style={{ background: color }} />{label}</li>)}
+          <li><b className="edit-dot" />Memory edit</li>
+        </ul>
       </figcaption>
       {/* Mouse shortcut only; the turn list below is the keyboard path. */}
       <div className="plot" role="img"
-        aria-label={`Per-turn simulated cost for ${billed.length} calls, ${editTurns} with memory edits.`}>
+        aria-label={`Per-turn simulated cost for ${billed.length} calls, ${turns.filter(isEditTurn).length} with memory edits.`}>
         {turns.map((t, i) => {
           const height = (100 * turnCost(t)) / max;
-          return <div key={i} className={`col ${selected === i ? "selected" : ""}`} aria-hidden="true"
+          return <div key={i} className={`col${selected === i ? " selected" : ""}`} aria-hidden="true"
             title={`Turn ${i + 1}: ${t.cost ? COST_PARTS.map(([k, l]) => `${l} ${(t.cost[k] || 0).toFixed(6)}`).join(" · ") : "prompt not sent"}`}
             onClick={() => onSelect(i)}>
-            {isEditTurn(t) && <span className="mark" style={{ bottom: `calc(${height}% + 3px)` }}>▲</span>}
+            {isEditTurn(t) && <b className="edit-dot" style={{ bottom: `calc(${height}% + 6px)` }} />}
             {t.cost && [...COST_PARTS].reverse().map(([k, , color]) => {
               const h = (100 * (t.cost[k] || 0)) / max;
               return h > 0 ? <span key={k} style={{ height: `${h}%`, background: color }} /> : null;
@@ -63,9 +121,48 @@ function CostChart({ turns, selected, onSelect }) {
       <div className="ticks" aria-hidden="true">
         {turns.map((_, i) => <span key={i}>{(i + 1) % tickEvery === 0 || i === 0 ? i + 1 : ""}</span>)}
       </div>
-      <ul className="legend">{COST_PARTS.map(([k, label, color]) =>
-        <li key={k}><span style={{ background: color }} />{label}</li>)}</ul>
+      <p className="axis-note">Peak {max.toFixed(5)} units per call</p>
     </figure>
+  );
+}
+
+function Bar({ value, max, label }) {
+  return <span className="cell-bar"><span className="num">{label}</span>
+    <span className="track" aria-hidden="true"><span style={{ width: `${max ? (100 * value) / max : 0}%` }} /></span></span>;
+}
+
+function Comparison({ runs, onClear }) {
+  if (!runs.length) return null;
+  const base = runs.find((r) => r.mode === "full_history");
+  const maxTokens = Math.max(...runs.map((r) => r.tokens));
+  const maxCost = Math.max(...runs.map((r) => r.cost));
+  const delta = (value, ref) => (ref && value !== ref
+    ? <em className={value < ref ? "down" : "up"}>{value > ref ? "+" : ""}{(100 * (value - ref) / ref).toFixed(0)}%</em> : null);
+  return (
+    <section aria-labelledby="compare-title" className="band compare">
+      <div className="section-head">
+        <div><h2 id="compare-title">Comparison</h2>
+          <p>Finished runs on this task and seed. Run it once with <strong>No controller</strong> to get the
+            baseline. One task is a demonstration, not a benchmark result.</p></div>
+        <button className="ghost" onClick={onClear}>Clear</button>
+      </div>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Memory manager</th><th>Outcome</th><th className="r">Calls</th><th>Prompt tokens</th>
+          <th className="r">Cached</th><th>Simulated cost</th><th className="r">Edits</th>
+          <th className="r">Qwen / call</th><th className="r">Controller / decision</th></tr></thead>
+        <tbody>{runs.map((r) => <tr key={r.id}>
+          <th scope="row">{methodName(r.mode)}</th>
+          <td className="muted">{terminalLabel(r.reason)}</td>
+          <td className="r num">{r.calls}</td>
+          <td><Bar value={r.tokens} max={maxTokens} label={integer(r.tokens)} />{base && delta(r.tokens, base.tokens)}</td>
+          <td className="r num">{pct(r.cached)}</td>
+          <td><Bar value={r.cost} max={maxCost} label={r.cost.toFixed(5)} />{base && delta(r.cost, base.cost)}</td>
+          <td className="r num">{r.edits}</td>
+          <td className="r num">{r.calls ? `${(r.latency / r.calls).toFixed(2)} s` : "–"}</td>
+          <td className="r num">{r.controllerMs == null ? "–" : `${r.controllerMs.toFixed(2)} ms`}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </section>
   );
 }
 
@@ -89,6 +186,19 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState(null);
   const [follow, setFollow] = useState(true);
+  const [runs, setRuns] = useState(loadRuns);
+  const [replay, setReplay] = useState(false);
+  const [tab, setTabState] = useState(tabFromHash);
+  function setTab(next) {
+    setTabState(next);
+    window.history.replaceState(null, "", `#${next}`);
+    window.scrollTo({ top: 0 });
+  }
+  useEffect(() => {
+    const onHash = () => setTabState(tabFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const busy = starting || job?.status === "running";
   const lastTurn = useRef(0);
 
@@ -140,18 +250,53 @@ export default function App() {
     return () => { disposed = true; clearTimeout(timer); };
   }, [job?.id, job?.status]);
 
+  useEffect(() => {
+    if (replay || !job?.record || job.status !== "complete") return;
+    setRuns((all) => {
+      if (all.some((r) => r.id === job.id)) return all;
+      const next = [...all, summarize(job)].slice(-30);
+      localStorage.setItem(STORE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, [job?.id, job?.status, job?.record, replay]);
+
+  async function openSaved(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!Array.isArray(data.turns)) throw new Error("not a Noesis episode file");
+      setReplay(true); setJob({ ...data, status: data.status === "running" ? "complete" : data.status });
+      setSelected(data.turns.length - 1); setFollow(false); setError("");
+      setTab("run");
+    } catch (e) { setError(`Could not open that file: ${e.message}`); }
+  }
+  async function openSample(which = "trained") {
+    try {
+      const data = await (await fetch("./sample-episodes.json")).json();
+      setReplay(true); setRuns(data.episodes.map(summarize));
+      setJob(data.episodes.find((e) => e.mode === which) || data.episodes[0]);
+      setSelected(0); setFollow(false); setError("");
+    } catch (e) { setError(`Could not load the sample: ${e.message}`); }
+  }
+  useEffect(() => { if (SAMPLE) openSample(); }, []);
+  const compareRuns = runs.filter((r) => !job?.task || (r.task === job.task.id && r.seed === job.seed));
+  function clearRuns() { localStorage.removeItem(STORE_KEY); setRuns([]); }
+
   const turns = job?.turns || [];
   useEffect(() => {
     if (follow && turns.length !== lastTurn.current) setSelected(turns.length - 1);
     lastTurn.current = turns.length;
   }, [turns.length, follow]);
 
-  async function start() {
+  async function start(event) {
+    event.preventDefault();
     if (!Number.isInteger(seed) || seed < 0 || seed > 2147483647) {
       setError("Seed must be an integer between 0 and 2147483647.");
       return;
     }
-    setStarting(true); setError(""); setJob(null); setSelected(null); setFollow(true);
+    setStarting(true); setError(""); setJob(null); setReplay(false); setSelected(null); setFollow(true);
     try {
       const result = await api("/api/episodes", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -169,167 +314,255 @@ export default function App() {
     } catch (e) { setError(e.message); }
   }
 
-  const current = turns[selected ?? turns.length - 1];
-  const totalCost = turns.reduce((sum, t) => sum + (t.cost?.total_cost || 0), 0);
-  const totalTokens = turns.reduce((sum, t) => sum + (t.cost ? t.prompt_tokens : 0), 0);
-  const edits = turns.filter((t) => t.edit && Object.values(t.actions).some((a) => a !== "keep")).length;
-  const keepTurns = turns.filter((t) => memoryActions(t).length === 0).length;
+  const index = selected ?? turns.length - 1;
+  const current = turns[index];
+  const billed = turns.filter((t) => t.cost);
+  const totalCost = billed.reduce((sum, t) => sum + (t.cost.total_cost || 0), 0);
+  const totalTokens = billed.reduce((sum, t) => sum + t.prompt_tokens, 0);
+  const cachedTokens = billed.reduce((sum, t) => sum + (t.cost.cached_tokens || 0), 0);
+  const edits = turns.filter(isEditTurn).length;
   const compressions = turns.reduce((n, t) => n + memoryActions(t).filter(([, a]) => a === "compress").length, 0);
   const prunes = turns.reduce((n, t) => n + memoryActions(t).filter(([, a]) => a === "prune").length, 0);
   const truncatedCount = turns.filter((t) => t.truncated).length;
+  const qwenTime = turns.reduce((n, t) => n + (t.llm_latency_s || 0), 0);
   const waiting = job?.status === "running" && ["loading", "waiting_for_qwen"].includes(job.phase);
+  const offline = !meta && Boolean(error);
+  const statusText = { running: "Running", error: "Failed", cancelled: "Cancelled", complete: "Complete" }[job?.status] || job?.status;
+  const methodInfo = METHODS.find(([key]) => key === mode)?.[2];
+
   return (
-    <main className="frame">
-      <header className="masthead">
-        <div><h1>Noesis</h1><p>Live ALFWorld task execution</p></div>
-        <span className="environment">ALFWorld · valid_seen</span>
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-in">
+          <a className="wordmark" href="#overview" onClick={(e) => { e.preventDefault(); setTab("overview"); }}>
+            <span className="logo" aria-hidden="true" />Noesis</a>
+          <nav className="tabs" aria-label="Sections">
+            {TABS.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={tab === key ? "page" : undefined}
+              onClick={(e) => { e.preventDefault(); setTab(key); }}>{label}
+              {key === "run" && job?.status === "running" && <span className="live-dot" aria-label="running" />}
+              {key === "compare" && compareRuns.length > 0 && <span className="count">{compareRuns.length}</span>}
+            </a>)}
+          </nav>
+          <span className={`conn ${meta ? "on" : SAMPLE ? "preview" : offline ? "off" : ""}`}>
+            {meta ? `Connected · ${meta.model}` : SAMPLE ? "Static preview" : offline ? "Server offline" : "Connecting…"}
+          </span>
+        </div>
       </header>
-      <section aria-labelledby="run-title">
-        <h2 id="run-title">Watch the agent solve a household task.</h2>
-        <p className="intro">Your trained MLP manages memory before each call. The frozen Qwen model
-          reads that memory and selects an action. ALFWorld executes it and returns the next observation.
-          Nothing runs until you press Run.</p>
-        {error && <div className="error" role="alert">{error}
-          {!meta && <button onClick={() => setRefresh((n) => n + 1)}>Retry connection</button>}
-        </div>}
-        {!meta && !error && <p role="status">Loading ALFWorld tasks and trained checkpoints…</p>}
-        {meta && <>
-          <div className="controls">
-            <label>Task<select value={task} disabled={busy} onChange={(e) => setTask(e.target.value)}>
-              {meta.tasks.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select></label>
-            <label className="checkpoint">Trained controller
-              <select value={checkpoint} disabled={busy} onChange={(e) => setCheckpoint(e.target.value)}>
-                {meta.checkpoints.map((c) => <option key={c.id} value={c.id}>
-                  PPO {c.variant} · λ={c.lam} · seed {c.seed}
-                </option>)}
-              </select>
-            </label>
-            <label>Decision mode
-              <select value={mode} disabled={busy} onChange={(e) => setMode(e.target.value)}>
-                <option value="trained">Trained controller (unchanged)</option>
-                <option value="balanced_exploration">Balanced exploration (50/50 rule)</option>
-              </select>
-            </label>
-            <label>Episode seed
-              <input type="number" min="0" max="2147483647" step="1" value={seed}
-                disabled={busy} onChange={(e) => setSeed(Number(e.target.value))} />
-            </label>
-            <button className="primary" onClick={start} disabled={busy || !task || !checkpoint}>
-              {busy ? "Episode running…" : "Run live episode"}
-            </button>
-          </div>
-          <p className="provenance">Frozen agent: <strong>{meta.model}</strong> · Controller inference:
-            CPU MLP</p>
-        </>}
-      </section>
-      {job && <section aria-label="Live episode">
-        <div className="run-heading">
-          <h2>{job.record ? terminalLabel(job.record.terminal_reason)
-            : job.status === "error" ? "Episode failed"
-            : job.status === "cancelled" ? "Episode cancelled"
-            : job.phase === "waiting_for_qwen" ? `Waiting for Qwen · turn ${job.next_turn}` : "Starting episode…"}</h2>
-          <div className="run-actions">
-            {waiting && <span className="spinner" aria-hidden="true" />}
-            <span className={`status ${job.status === "error" ? "failed" : ""}`}
-              role="status">{{ running: "Running", error: "Failed", cancelled: "Cancelled", complete: "Complete" }[job.status] || job.status}</span>
-            {job.status === "running" && <button onClick={stop}>Stop after current call</button>}
-            <button onClick={() => download(job)} disabled={!turns.length && !job.record}>Download episode (JSON)</button>
+
+      <main className="page">
+      {tab === "overview" && <section className="hero">
+        <div className="hero-copy">
+          <h1>Watch an AI agent work, with and without a memory controller.</h1>
+          <p className="lead">An LLM agent resends its whole history on every step, so each call costs more than
+            the last. Noesis adds a small trained controller that decides, before every call, whether to keep,
+            shorten or drop old steps. The aim is a lower bill after prompt-cache discounts, with no drop in
+            task success.</p>
+          <ol className="pipeline" aria-label="What happens on every turn">
+            {PIPELINE.map(([title, text], i) => <li key={title}>
+              <span className="step">{i + 1}</span><strong>{title}</strong><p>{text}</p></li>)}
+          </ol>
+          <div className="cta">
+            <button className="primary" onClick={() => setTab("run")}>Run an episode</button>
+            <button className="ghost" onClick={() => setTab("guide")}>Read the guide</button>
           </div>
         </div>
-        {job.error && <p className="error" role="alert">{job.error}</p>}
-        <p className="provenance">
-          <strong>Run mode: {job.mode === "balanced_exploration" ? "Balanced exploration (50/50 rule)" : "Trained controller"}</strong>
-          {job.exploration_seed != null && <> · Episode seed {job.seed} · Effective sampling seed {job.exploration_seed}</>}
-        </p>
-        {job.task && <div className="goal"><h3>Task goal</h3><p>{job.task.instruction}</p></div>}
-        {job.initial_observation && <details open={!turns.length}><summary>Initial room observation</summary>
-          <pre>{job.initial_observation}</pre></details>}
-        <dl className="metrics">
-          <div><dt>Completed calls</dt><dd>{turns.filter((t) => t.cost).length}</dd></div>
-          <div><dt>Input tokens sent, cumulative</dt><dd>{integer(totalTokens)}</dd></div>
-          <div><dt>Memory-edit turns</dt><dd>{edits}</dd></div>
-          <div><dt>KEEP-history turns</dt><dd>{keepTurns}</dd></div>
-          <div><dt>COMPRESS operations</dt><dd>{compressions}</dd></div>
-          <div><dt>PRUNE operations</dt><dd>{prunes}</dd></div>
-          <div><dt>Simulated cost units</dt><dd>{totalCost.toFixed(5)}</dd></div>
-          {truncatedCount > 0 && <div className="warn-tile"><dt>Replies cut at max tokens</dt><dd className="warn">{truncatedCount}</dd></div>}
+        <aside className="try">
+          <h2>Try this</h2>
+          <ol>
+            <li>Open <strong>Run</strong>, keep the defaults and press Run episode.</li>
+            <li>Switch Memory manager to <strong>No controller</strong> and run the same task and seed.</li>
+            <li>Open <strong>Compare</strong> to see tokens, cost and time side by side.</li>
+          </ol>
+          <p>One task is a demonstration. Benchmark numbers come from the evaluation scripts, not this page.</p>
+        </aside>
+      </section>}
+
+      {tab === "run" && <div className="workspace">
+        <form className="console" onSubmit={start} aria-labelledby="run-title">
+          <h2 id="run-title">Run an episode</h2>
+          {SAMPLE && !meta && <p className="note">This preview has no model server, so live runs are off.
+            A sample episode is shown instead.</p>}
+          {error && !(SAMPLE && offline && !error.startsWith("Could not")) && <div className="alert" role="alert">{error}
+            {!meta && !SAMPLE && <button type="button" className="ghost" onClick={() => setRefresh((n) => n + 1)}>Retry</button>}
+          </div>}
+          {!meta && !error && !SAMPLE && <p className="note" role="status">Loading tasks and checkpoints…</p>}
+          <fieldset disabled={!meta || busy}>
+            <label>Task
+              <select value={task} onChange={(e) => setTask(e.target.value)}>
+                {(meta?.tasks || [{ id: "", label: "No tasks loaded" }]).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select></label>
+            <label>Memory manager
+              <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                {METHODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+              <small>{methodInfo}</small></label>
+            <div className="row">
+              <label>Controller checkpoint
+                <select value={checkpoint} onChange={(e) => setCheckpoint(e.target.value)}>
+                  {(meta?.checkpoints || [{ id: "", variant: "–" }]).map((c) => <option key={c.id} value={c.id}>
+                    {c.id ? `PPO ${c.variant} · λ ${c.lam} · seed ${c.seed}` : "None loaded"}</option>)}
+                </select></label>
+              <label className="seed">Seed
+                <input type="number" min="0" max="2147483647" step="1" value={seed}
+                  onChange={(e) => setSeed(Number(e.target.value))} /></label>
+            </div>
+            <button className="primary" type="submit" disabled={!task || !checkpoint}>
+              {busy ? "Episode running…" : "Run episode"}</button>
+          </fieldset>
+          <div className="console-foot">
+            <label className="file-open">Open a saved episode
+              <input type="file" accept="application/json,.json" onChange={openSaved} /></label>
+            {SAMPLE && <button type="button" className="link" onClick={() => openSample()}>Reload sample</button>}
+          </div>
+        </form>
+
+      {job ? <section className="run" aria-label="Episode">
+        <div className="section-head">
+          <div>
+            <p className="kicker">{job.sample ? "Sample episode" : replay ? "Saved episode" : "Live episode"}
+              {" · "}{methodName(job.mode || "trained")}{job.seed != null && ` · seed ${job.seed}`}</p>
+            <h2>{job.record ? terminalLabel(job.record.terminal_reason)
+              : job.status === "error" ? "Episode failed"
+              : job.status === "cancelled" ? "Episode cancelled"
+              : job.phase === "waiting_for_qwen" ? `Waiting for Qwen · turn ${job.next_turn}` : "Starting episode…"}</h2>
+          </div>
+          <div className="actions">
+            {waiting && <span className="spinner" aria-hidden="true" />}
+            <span className={`pill ${job.status}`} role="status">{statusText}</span>
+            {job.status === "running" && <button className="ghost" onClick={stop}>Stop after this call</button>}
+            {!job.sample && <button className="ghost" onClick={() => download(job)}
+              disabled={!turns.length && !job.record}>Download JSON</button>}
+          </div>
+        </div>
+
+        {job.sample && <div className="sample-bar">
+          <p>Hand-written sample to show the interface. It is not a model run and not a result.</p>
+          <div className="seg" role="group" aria-label="Sample memory manager">
+            {["trained", "obs_masking"].map((m) => <button key={m} aria-pressed={job.mode === m}
+              onClick={() => openSample(m)}>{methodName(m)}</button>)}
+          </div>
+        </div>}
+        {job.error && <div className="alert" role="alert">{job.error}</div>}
+
+        {job.task && <p className="goal"><span>Goal</span>{job.task.instruction}</p>}
+
+        <dl className="kpis">
+          <div><dt>Model calls</dt><dd>{billed.length}</dd></div>
+          <div><dt>Prompt tokens sent</dt><dd>{integer(totalTokens)}</dd></div>
+          <div><dt>Cached share</dt><dd>{pct(totalTokens ? cachedTokens / totalTokens : 0)}</dd></div>
+          <div><dt>Simulated cost</dt><dd>{totalCost.toFixed(5)}</dd></div>
         </dl>
+        <p className="kpi-line">
+          <span><b>{edits}</b> edit turns</span><span><b>{compressions}</b> compressed</span>
+          <span><b>{prunes}</b> pruned</span>
+          {qwenTime > 0 && <span><b>{qwenTime.toFixed(1)} s</b> Qwen time</span>}
+          {truncatedCount > 0 && <span className="warn"><b>{truncatedCount}</b> replies cut at max tokens</span>}
+        </p>
+
         <CostChart turns={turns} selected={selected} onSelect={(i) => { setSelected(i); setFollow(false); }} />
-        {turns.length > 0 && <>
-          <div className="trace-heading"><h3>Live action trace</h3>
-            <label className="follow"><input type="checkbox" checked={follow}
-              onChange={(e) => { setFollow(e.target.checked); if (e.target.checked) setSelected(turns.length - 1); }} />
-              Follow latest turn</label></div>
-          <div className="trace-layout">
-            <nav className="turns" aria-label="Episode turns">
-              {turns.map((t, i) => <button key={i} className={selected === i ? "selected" : ""}
+
+        {job.initial_observation && <details className="quiet"><summary>Initial room description</summary>
+          <pre>{job.initial_observation}</pre></details>}
+
+        {turns.length > 0 && <div className="trace">
+          <div className="trace-list">
+            <div className="list-head"><h3>Turns</h3>
+              {!replay && <label className="toggle"><input type="checkbox" checked={follow}
+                onChange={(e) => { setFollow(e.target.checked); if (e.target.checked) setSelected(turns.length - 1); }} />
+                Follow latest</label>}</div>
+            <nav aria-label="Episode turns">
+              {turns.map((t, i) => <button key={i} aria-current={index === i ? "true" : undefined}
                 onClick={() => { setSelected(i); setFollow(false); }}>
-                <strong>Turn {i + 1}</strong>
-                <span>{t.llm_text.match(/Action:\s*(.+)/i)?.[1] || (t.cost ? "No valid action" : "Prompt not sent")}</span>
-                <small>{integer(t.prompt_tokens)} tokens · {decisionLabel(t)}</small>
-                {cachedShare(t) != null && <span className="bar" aria-hidden="true">
-                  <span style={{ width: `${100 * cachedShare(t)}%` }} /></span>}
-                {t.cost && <small>{(100 * (cachedShare(t) || 0)).toFixed(0)}% cached
-                  {t.llm_latency_s != null && <> · {t.llm_latency_s.toFixed(1)} s</>}</small>}
-                {(isEditTurn(t) || t.truncated || t.decision_source === "balanced_exploration") && <span>
-                  {isEditTurn(t) && <span className="tag edit">Edit</span>}{" "}
-                  {t.truncated && <span className="tag">Truncated</span>}{" "}
-                  {t.decision_source === "balanced_exploration" && <span className="tag">50/50 rule</span>}
-                </span>}
+                <span className="tn">{pad(i + 1)}</span>
+                <span className="tb"><strong>{actionText(t)}</strong>
+                  <small>{integer(t.prompt_tokens)} tok{cachedShare(t) != null && ` · ${pct(cachedShare(t))} cache`}
+                    {t.llm_latency_s != null && ` · ${t.llm_latency_s.toFixed(1)}s`}</small></span>
+                {isEditTurn(t) && <b className="edit-dot" title="Memory edit" />}
+                {t.truncated && <span className="tag">cut</span>}
               </button>)}
             </nav>
-            {current && <article className="turn-detail">
-              <h3>Turn {(selected ?? turns.length - 1) + 1}</h3>
-              <h4>Qwen output</h4>
-              {current.truncated && <p className="notice" role="note">This reply hit the max-token limit and was cut off;
-                the action below was parsed from incomplete text.</p>}
-              <pre>{current.llm_text || "Not sent: full prompt exceeded the context budget."}</pre>
-              {current.llm_latency_s != null && current.cost && <p className="accounting">Qwen call latency: {current.llm_latency_s.toFixed(2)} s</p>}
-              <h4>ALFWorld response</h4><pre>{current.observation || "No environment step."}</pre>
-              <h4>Executed memory decision</h4>
-              <p><strong>{decisionLabel(current)}</strong></p>
-              {current.p_edit != null ? <div className="gate">
-                <span>Controller p(EDIT) <strong>{current.p_edit.toFixed(3)}</strong> · edit threshold {(current.edit_threshold ?? .5).toFixed(2)}</span>
-                <span className="gatebar" role="meter" aria-valuemin="0" aria-valuemax="1" aria-valuenow={current.p_edit}
-                  aria-label="Controller edit probability">
-                  <span style={{ width: `${100 * current.p_edit}%` }} />
-                  <i style={{ left: `${100 * (current.edit_threshold ?? .5)}%` }} />
-                </span>
-                <small>Red line marks the threshold; the gate edits at or above it.</small>
-              </div> : <p className="accounting">No editable memory item this turn; the edit gate was not consulted.</p>}
-              <p>Source: {current.decision_source === "balanced_exploration"
-                ? "Balanced exploration (50/50 rule)."
-                : "Trained controller."}
-                {current.prompt_fill_before != null && <> Prompt fill before edits: {(current.prompt_fill_before * 100).toFixed(1)}%.</>}
-              </p>
-              {current.decision_source === "balanced_exploration" && <p>
-                Original trained recommendation: {current.trained_decision?.edit
-                  ? JSON.stringify(current.trained_decision.actions) : "NO_EDIT (keep history)"}.
-              </p>}
-              {current.selection_reason === "no_eligible_observation" && <p>
-                No older observation supports both valid operations; used the trained recommendation.
-              </p>}
-              <p className="accounting">Full serialized input: {integer(current.total_prompt_tokens)} tokens =
-                {" "}{integer(current.fixed_prompt_tokens)} protected + {integer(current.memory_tokens)} memory.
-                {" "}Budget: {integer(job.context_limit)}.</p>
-              <details><summary>Memory items and actions ({current.items.length})</summary>
-                {current.items.map((item) => <div className="memory" key={item.id}>
-                  <strong>{item.id} · {item.type} · {current.actions[item.id] ||
-                    (item.status === "pruned" ? "archived (not in prompt)" : "keep")} · {item.status}</strong>
-                  <pre>{item.text}</pre>
-                </div>)}
-              </details>
-              <details><summary>Per-call simulated cache accounting</summary><pre>{JSON.stringify(current.cost, null, 2)}</pre></details>
-              {current.provider_usage && <details><summary>Provider-reported usage (separate measurement)</summary>
-                <pre>{JSON.stringify(current.provider_usage, null, 2)}</pre></details>}
-            </article>}
           </div>
-        </>}
+
+          {current && <article className="detail">
+            <header><h3>Turn {index + 1}</h3>
+              <span className={`decision${isEditTurn(current) ? " edit" : ""}`}>{decisionLabel(current)}</span></header>
+
+            <h4>Qwen output</h4>
+            {current.truncated && <p className="note">This reply hit the max-token limit; the action was parsed from cut-off text.</p>}
+            <pre>{current.llm_text || "Not sent: the full prompt exceeded the context budget."}</pre>
+            <h4>ALFWorld response</h4>
+            <pre>{current.observation || "No environment step."}</pre>
+
+            <h4>Memory decision</h4>
+            {current.p_edit != null ? <div className="gate">
+              <div className="gate-row"><span>Edit gate</span><span className="num">{current.p_edit.toFixed(3)}
+                <small> / threshold {(current.edit_threshold ?? .5).toFixed(2)}</small></span></div>
+              <span className="gatebar" role="meter" aria-valuemin="0" aria-valuemax="1" aria-valuenow={current.p_edit}
+                aria-label="Controller edit probability">
+                <span style={{ width: `${100 * current.p_edit}%` }} />
+                <i style={{ left: `${100 * (current.edit_threshold ?? .5)}%` }} />
+              </span>
+            </div> : <p className="muted small">The trained controller's gate was not consulted this turn.</p>}
+            <dl className="facts">
+              <div><dt>Decided by</dt><dd>{methodName(current.decision_source === "trained_controller" ? "trained" : current.decision_source)}</dd></div>
+              {current.decision_source !== "trained_controller" && current.trained_decision && <div>
+                <dt>Controller would have</dt><dd>{current.trained_decision.edit
+                  ? JSON.stringify(current.trained_decision.actions) : "kept the history"}</dd></div>}
+              {current.prompt_fill_before != null && <div><dt>Prompt fill before</dt>
+                <dd className="num">{(current.prompt_fill_before * 100).toFixed(1)}%</dd></div>}
+              <div><dt>Prompt size</dt><dd className="num">{integer(current.total_prompt_tokens)}
+                <small> = {integer(current.fixed_prompt_tokens)} fixed + {integer(current.memory_tokens)} memory · budget {integer(job.context_limit)}</small></dd></div>
+              {current.llm_latency_s != null && current.cost && <div><dt>Timing</dt><dd className="num">
+                Qwen {current.llm_latency_s.toFixed(2)} s
+                {current.controller_latency_s != null && ` · decision ${(1000 * current.controller_latency_s).toFixed(2)} ms`}</dd></div>}
+            </dl>
+            {current.selection_reason === "no_eligible_observation" && <p className="muted small">
+              No older observation supports both operations, so the trained recommendation was used.</p>}
+
+            <details className="quiet"><summary>Memory items ({current.items.length})</summary>
+              {current.items.map((item) => <div className="memory" key={item.id}>
+                <p><b>{item.id}</b> {item.type} · {current.actions[item.id] ||
+                  (item.status === "pruned" ? "archived" : "keep")} · {item.status}</p>
+                <pre>{item.text}</pre>
+              </div>)}
+            </details>
+            <details className="quiet"><summary>Cache accounting for this call</summary>
+              <pre>{JSON.stringify(current.cost, null, 2)}</pre></details>
+            {current.provider_usage && <details className="quiet"><summary>Provider-reported usage</summary>
+              <pre>{JSON.stringify(current.provider_usage, null, 2)}</pre></details>}
+          </article>}
+        </div>}
+      </section> : <section className="run empty">
+        <h2>No episode yet</h2>
+        <p>Pick a task and a memory manager, then press <strong>Run episode</strong>. Each model call appears here as
+          soon as it finishes. You can also open an episode file saved from an earlier run.</p>
       </section>}
-      {!job && <section className="empty"><h3>Ready when you are</h3><p>Select a validation task and a trained
-        checkpoint. Actions and observations will appear here as each real model call finishes.</p></section>}
-      <footer>Only validation tasks are exposed.</footer>
-    </main>
+      </div>}
+
+      {tab === "compare" && (compareRuns.length ? <Comparison runs={compareRuns} onClear={clearRuns} />
+        : <section className="band empty"><h2>Nothing to compare yet</h2>
+          <p>Finished runs on the same task and seed collect here. Run one episode with the Noesis controller and
+            one with <strong>No controller</strong>, then come back.</p>
+          <button className="primary" onClick={() => setTab("run")}>Go to Run</button></section>)}
+
+      {tab === "guide" && <>
+        <section className="band reference" aria-labelledby="glossary-title">
+          <h2 id="glossary-title">Reading this page</h2>
+          <dl>{GLOSSARY.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}</dl>
+        </section>
+        <section className="band reference" aria-labelledby="methods-title">
+          <h2 id="methods-title">Memory managers</h2>
+          <dl>{METHODS.map(([key, label, text]) => <div key={key}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
+        </section>
+        <section className="band reference" aria-labelledby="local-title">
+          <h2 id="local-title">Run it yourself</h2>
+          <p className="muted small">On the GPU machine, start the model server and the demo, then open the forwarded port.</p>
+          <pre>{["scripts/demo.sh", "# benchmark comparison over saved records:", "python -m memory_rl.evaluation.compare results/*/records.jsonl"].join("\n")}</pre>
+        </section>
+      </>}
+      </main>
+
+      <footer>Noesis · AIML Experiential Learning, RVCE · Only ALFWorld validation tasks are exposed.</footer>
+    </div>
   );
 }

@@ -39,6 +39,8 @@ def episode(**kwargs) -> AgentEpisode:
 def test_injected_episode_is_deterministic_and_records_its_backend() -> None:
     first = episode().run(AlwaysKeepPolicy()).record(method="full_history")
     second = episode().run(AlwaysKeepPolicy()).record(method="full_history")
+    # Controller wall time is a measurement, not part of the deterministic outcome.
+    assert first.pop("controller_latency_s") >= 0 and second.pop("controller_latency_s") >= 0
     assert first == second
     assert first["success"] is True
     assert first["llm"] == FixtureLLM.name

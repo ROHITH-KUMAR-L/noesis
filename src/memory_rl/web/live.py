@@ -34,7 +34,20 @@ class LiveRequest(BaseModel):
     task_id: str = Field(min_length=1, max_length=256)
     checkpoint: str = Field(min_length=1, max_length=160)
     seed: int = Field(default=0, ge=0, le=2147483647)
-    mode: Literal["trained", "balanced_exploration"] = "trained"
+    mode: Literal[
+        "trained", "balanced_exploration",
+        "full_history", "sliding_window", "obs_masking", "threshold_compaction",
+    ] = "trained"
+
+
+# Comparison methods with the knobs used in configs/evaluation.yaml. They run on
+# the same task, seed, model and loop settings as the selected checkpoint.
+BASELINE_MODES: dict[str, Any] = {
+    "full_history": None,
+    "sliding_window": 2,
+    "obs_masking": 2,
+    "threshold_compaction": 3500,
+}
 
 
 def checkpoint_catalog(root: Path) -> dict[str, dict[str, Any]]:
@@ -202,6 +215,11 @@ def run_episode(
     validate_profile(meta, profile)
     loop = LoopConfig(**meta["loop"])
     env = build_env("alfworld", max_steps=int(meta["env_max_steps"]))
+    baseline: Any = None
+    if request.mode in BASELINE_MODES:
+        from memory_rl.baselines.rules import build_baseline
+
+        baseline = build_baseline(request.mode, BASELINE_MODES[request.mode])
     try:
         # Index only validation before reset: never enumerate test data.
         if task_id not in env.task_ids("valid"):
@@ -211,8 +229,11 @@ def run_episode(
             llm=OpenAICompatibleBackend(replace(config, max_retries=0)),
             meter=CacheAwareCostMeter(profile), tokenizer=tokenizer, profile=profile,
             config=loop, split="valid",
+            compressor=getattr(baseline, "compressor", None),
         )
         policy.reset(episode.policy_seed)
+        if baseline is not None:
+            baseline.reset(episode.policy_seed)
         exploration_rng = random.Random(episode.policy_seed)
         state: ControllerState | None = episode.begin()
         assert state is not None
@@ -232,10 +253,20 @@ def run_episode(
         while state is not None:
             if cancelled.is_set():
                 return {"phase": "cancelled", "elapsed_s": time.monotonic() - started}
+            controller_before = episode.controller_s
             p_edit = policy.edit_probability(state)
-            decision, audit = select_decision(
-                state, policy.decide(state), mode=request.mode, rng=exploration_rng,
-            )
+            if baseline is None:
+                decision, audit = select_decision(
+                    state, episode.decide(policy, state), mode=request.mode,
+                    rng=exploration_rng,
+                )
+            else:
+                # The controller's choice is kept for reference only; the rule acts.
+                _, audit = select_decision(
+                    state, policy.decide(state), mode="trained", rng=exploration_rng,
+                )
+                decision = episode.decide(baseline, state)
+                audit.update({"decision_source": request.mode, "selection_reason": "baseline"})
             publish({"phase": "waiting_for_qwen", "next_turn": len(turns) + 1})
             usage_count = len(episode.provider_usage)
             truncated_before = episode.counters.truncated_replies
@@ -251,6 +282,7 @@ def run_episode(
                 "edit_threshold": policy.edit_threshold,
                 "truncated": episode.counters.truncated_replies > truncated_before,
                 "llm_latency_s": episode.latency_s - latency_before,
+                "controller_latency_s": episode.controller_s - controller_before,
                 "provider_usage": (
                     episode.provider_usage[-1]
                     if len(episode.provider_usage) > usage_count else None
@@ -264,6 +296,7 @@ def run_episode(
         record = episode.record(
             method=(
                 policy.name if request.mode == "trained"
+                else request.mode if baseline is not None
                 else f"balanced_exploration_{meta['variant']}"
             ),
             variant=meta["variant"], knob=request.checkpoint,

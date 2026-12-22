@@ -90,6 +90,16 @@ def aggregate(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
         row["truncated_replies"] = sum(r.get("truncated_replies", 0) for r in recs)
         deltas = [d for r in recs if (d := r.get("provider_prompt_delta_max")) is not None]
         row["provider_prompt_delta_max"] = max(deltas) if deltas else None
+        calls = sum(r["llm_calls"] for r in recs)
+        latency = sum(r["latency_s"] for r in recs)
+        row["latency_episode_mean_s"] = latency / n
+        row["latency_per_call_s"] = latency / calls if calls else 0.0
+        timed = [r for r in recs if r.get("controller_decisions")]
+        decisions = sum(r["controller_decisions"] for r in timed)
+        row["controller_ms_per_decision"] = (
+            1000 * sum(r["controller_latency_s"] for r in timed) / decisions
+            if decisions else None
+        )
         per_seed: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
         for r in recs:
             per_seed[r["seed"]].append(r)

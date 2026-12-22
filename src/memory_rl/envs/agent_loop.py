@@ -20,6 +20,7 @@ import hashlib
 import inspect
 import json
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -155,6 +156,10 @@ class AgentEpisode:
         self.score = 0.0
         self.now = 0.0
         self.latency_s = 0.0
+        # Wall time spent inside the memory policy (controller overhead), separate
+        # from LLM response latency.
+        self.controller_s = 0.0
+        self.controller_decisions = 0
         self.provider_usage: list[dict[str, Any]] = []
         self._instruction = ""
         self._few_shot = env.few_shot()
@@ -381,8 +386,16 @@ class AgentEpisode:
         policy.reset(self.policy_seed)
         state: ControllerState | None = self.begin()
         while state is not None:
-            state, _ = self.advance(policy.decide(state))
+            state, _ = self.advance(self.decide(policy, state))
         return self
+
+    def decide(self, policy: MemoryPolicy, state: ControllerState) -> Decision:
+        """Ask the policy for a decision and time it as controller overhead."""
+        started = time.perf_counter()
+        decision = policy.decide(state)
+        self.controller_s += time.perf_counter() - started
+        self.controller_decisions += 1
+        return decision
 
     def record(
         self,
@@ -438,6 +451,8 @@ class AgentEpisode:
             "tokens_removed": counters.tokens_removed,
             "edit_turns": list(counters.edit_turns),
             "latency_s": self.latency_s,
+            "controller_latency_s": self.controller_s,
+            "controller_decisions": self.controller_decisions,
             "truncated_replies": counters.truncated_replies,
             "provider_prompt_delta_max": counters.provider_prompt_delta_max,
             "budget": None,

@@ -39,7 +39,7 @@ def test_browsing_meta_does_not_start_inference(client, monkeypatch) -> None:
     monkeypatch.setattr(web, "run_episode", lambda *args: pytest.fail("unexpected inference"))
     data = client.get("/api/meta").json()
     assert data["env"] == "alfworld"
-    assert data["tasks"] == [{"id": "valid-0000", "label": "Validation task 1"}]
+    assert data["tasks"] == [{"id": "valid-0000", "label": "Validation task 1 · Household task"}]
 
 
 def test_unknown_task_and_checkpoint_cannot_start_inference(client) -> None:

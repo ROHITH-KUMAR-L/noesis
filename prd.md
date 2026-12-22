@@ -6,7 +6,7 @@
 | **Course** | AIML Experiential Learning (EL), 5th semester |
 | **Document** | Product / research requirements. *What* we build and *why*, with phases. |
 | **Companion** | [`plan.md`](plan.md) is the implementation contract (invariants, APIs, per-phase tests). [`CLAUDE.md`](CLAUDE.md) is authoritative on **scope and claims** and wins any conflict. |
-| **Status** | As of 2026-11-22: Phases 0–2 and 4 pass their exit gates. Phases 3, 5 and 6 pass only their toy-env parts; the ALFWorld parts (competence gate, baseline runs, PPO subset run) are pending. Phases 7–9 not started. PPO has only been trained on the toy env with a mock LLM (validation split). **No test-split, ALFWorld or real-LLM result exists.** Details in [`state.md`](state.md). |
+| **Status** | As of 2026-11-22: Phases 0–2 and 4 pass their exit gates. Phases 3, 5 and 6 pass only their toy-env parts; the ALFWorld parts (competence gate, baseline runs, PPO subset run) are pending. Phases 7–9 not started. PPO has only been trained on the toy env with a mock LLM (validation split). **No test-split, ALFWorld or real-LLM result exists.** |
 | **Last updated** | 2026-11-22 |
 
 ---

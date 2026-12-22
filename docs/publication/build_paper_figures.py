@@ -5,7 +5,7 @@ Every label is read from the repository: module paths, dataclass fields, tensor
 shapes, reward terms, config values and measured aggregates. Nothing here is a
 placeholder.
 
-    python scripts/build_paper_figures.py > /tmp/paper.json
+    python docs/publication/build_paper_figures.py > /tmp/paper.json
 """
 
 from __future__ import annotations

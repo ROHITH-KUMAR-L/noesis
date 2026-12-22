@@ -6,7 +6,7 @@ for Agents / AKV (2610.28577), CADOC (2609.37012), AutoCompact (2610.02163), Con
 CompactionRL (2607.05378v1); abstract only for Memex(RL) (2603.04257).
 "Stated" = the authors say it. "Inference" = my reading of what they did not do.
 
-Repo grounding (read-only): `state.md` says Phases 0-6 are done on the toy KeyHunt env with a mock LLM;
+Repo grounding (read-only, at the time): the project notes said Phases 0-6 are done on the toy KeyHunt env with a mock LLM;
 no ALFWorld and no real-LLM run yet; 6 GB GPU cannot host the planned 7B model. On validation (toy, 3 seeds),
 cache-PPO edits about 2-4 times per episode at about $0.0175, while token-PPO edits 8.5 times at about $0.019-0.023. These are validation numbers, not
 results. The simulator (`cost/cache_sim.py`) already models automatic-LCP and breakpoint modes,
@@ -35,7 +35,7 @@ write multiplier and TTL. `controller/features.py` has `suffix_share` per item a
 | G3 | Cost models omit write premiums, TTL expiry and breakpoint semantics. | Stated (2611.22238); not in CADOC (inference) | Simulator already has them. Evaluate whether method rankings change across automatic vs breakpoint mode, write mult 1.0 vs 1.25, TTL with simulated tool latency. | S | Low; effect might be small, which is still reportable |
 | G4 | Analytic rule assumptions (stationary, equal object gains) vs heterogeneous agent histories. | CADOC assumptions stated; the failure case is inference | Toy env variant with high-variance observation lengths; compare PPO vs CADOC rule vs break-even rule there. | S-M | Medium: CADOC may match PPO (valid negative result) |
 | G5 | Shorter prompts can lengthen episodes; interaction of stopping and removal is open. | Stated (2611.22238) | RL return already sums cost over all calls, so episode-length effects are in the objective. Report steps/episode and cost decomposition per method. | S | Low |
-| G6 | Lightweight policy instead of an LLM planner for commit decisions. | Self-GC future work (stated) | The PPO MLP controller is a lightweight policy over a frozen LLM, trainable on CPU (~15 min sweep per state.md). | S (built) | Low; but we do not implement fold/recovery, so claim only the commit/gate part |
+| G6 | Lightweight policy instead of an LLM planner for commit decisions. | Self-GC future work (stated) | The PPO MLP controller is a lightweight policy over a frozen LLM, trainable on CPU (~15 min sweep at the time). | S (built) | Low; but we do not implement fold/recovery, so claim only the commit/gate part |
 | G7 | Learned context managers all fine-tune the agent LLM (AutoCompact, ContextBudget, CompactionRL, MemAct, MEMENTO, Memex). None works as an add-on to a closed/frozen API model. | Inference | External controller, frozen LLM. Practical angle, not a primary novelty. | S (built) | Low |
 | G8 | Budget in billed $ after caching, with a constraint method (Lagrangian) rather than reward gating/penalties. | ContextBudget uses gating on tokens (stated); 2610.28409 uses penalty rewards on tokens/calls (abstract) | Phase 7: PPO-Lagrangian on per-episode cache-adjusted cost; `budget_norm`/`budget_remaining` slots exist. | M-L | Medium-high: stretch, schedule risk |
 | G9 | Real-environment, real-LLM evidence. All our numbers are toy + mock. | Project state | ALFWorld needs a real model. Options: smallest instruct model that fits 6 GB with vLLM prefix caching (feasibility unverified), or an approved small paid-API budget. | L | High: biggest threat to every claim |

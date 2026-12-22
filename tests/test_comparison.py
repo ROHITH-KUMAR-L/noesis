@@ -99,3 +99,22 @@ def test_live_runner_can_run_comparison_baselines(tmp_path, monkeypatch, mode) -
     assert all("trained_decision" in turn for turn in result["turns"])
     if mode == "full_history":
         assert record["edits"] == 0
+
+
+def test_reprice_at_the_recorded_price_reproduces_the_bill(tmp_path: Path) -> None:
+    from memory_rl.evaluation.reprice import main as reprice_main
+    from memory_rl.evaluation.reprice import rebill, sensitivity, to_markdown
+
+    records = _records(AlwaysKeepPolicy(), "full_history") + _records(
+        SlidingWindow(k=1), "sliding_window")
+    for r in records:
+        assert rebill(r, PROFILE, PROFILE.cache_read_multiplier) == pytest.approx(r["total_cost"])
+    rows = sensitivity(records, [0.0, PROFILE.cache_read_multiplier, 1.0])
+    for row in rows:  # cost can only rise as cached tokens get dearer
+        assert row[0.0] <= row[PROFILE.cache_read_multiplier] <= row[1.0]
+    assert "Sliding window" in to_markdown(rows, [0.0, 1.0])
+    path = tmp_path / "records.jsonl"
+    write_jsonl(path, records, overwrite=False)
+    out = tmp_path / "prices.csv"
+    assert reprice_main([str(path), "--read-multipliers", "0.1", "1", "--csv", str(out)]) == 0
+    assert out.read_text().splitlines()[0] == "method,knob,episodes,read_x0.1,read_x1"

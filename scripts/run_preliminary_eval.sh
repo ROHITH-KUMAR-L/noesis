@@ -20,22 +20,27 @@ MODEL="${NOESIS_LLM_MODEL:-Qwen/Qwen2.5-14B-Instruct-AWQ}"
 VLLM_PORT="${NOESIS_VLLM_PORT:-8001}"
 OVERWRITE=0
 INCLUDE_TOKEN=0
+BASELINES=0
 
 usage() {
   cat <<'EOF'
-usage: scripts/run_preliminary_eval.sh [--include-token] [--overwrite]
+usage: scripts/run_preliminary_eval.sh [--include-token] [--baselines] [--overwrite]
 
 Runs 15 validation tasks with seeds 0, 1, and 2:
   full_history -> results/preliminary_full_history_valid15
   ppo_cache    -> results/preliminary_ppo_cache_valid15
 
 --include-token also runs the selected token PPO checkpoint.
+--baselines also runs sliding_window(2), obs_masking(2),
+  threshold_compaction(3500) and cadoc_rule(2) on the same tasks and seeds:
+  results/preliminary_<method>_valid15
 EOF
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --include-token) INCLUDE_TOKEN=1; shift ;;
+    --baselines) BASELINES=1; shift ;;
     --overwrite) OVERWRITE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -96,6 +101,12 @@ if [ "$INCLUDE_TOKEN" -eq 1 ]; then
     --checkpoint "$TOKEN_CHECKPOINT"
 fi
 
+if [ "$BASELINES" -eq 1 ]; then
+  run_eval sliding_window "$RESULTS/preliminary_sliding_window_valid15" --knob 2
+  run_eval obs_masking "$RESULTS/preliminary_obs_masking_valid15" --knob 2
+  run_eval threshold_compaction "$RESULTS/preliminary_threshold_compaction_valid15" --knob 3500
+  run_eval cadoc_rule "$RESULTS/preliminary_cadoc_rule_valid15" --knob 2
+fi
 echo
 echo "Preliminary validation completed: 15 tasks x 3 seeds."
 echo "Results are under $RESULTS/preliminary_*_valid15"

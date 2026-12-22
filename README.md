@@ -1,97 +1,79 @@
 # Noesis
 
-**Cache-aware PPO memory management for a frozen LLM solving ALFWorld tasks.**
+**Cache-aware memory management for LLM agents, learned with reinforcement learning.**
 
-The trained MLP decides whether to edit memory, then chooses KEEP, COMPRESS or
-PRUNE for eligible history items. The frozen Qwen model reads the resulting
-prompt and chooses an ALFWorld action. Only the controller was trained here;
-Qwen is still required for live agent inference. No retraining is needed to
-demonstrate a saved controller.
+An LLM agent resends its whole history on every step, so prompts and bills grow
+each turn. Model servers bill a repeated prompt start (the cached prefix) at a
+discount, so deleting or shortening an early step can make the bill *larger*:
+everything after the edit loses the cache discount. Noesis trains a small PPO
+controller that decides, before every model call, whether to edit the history
+and, if so, whether to KEEP, COMPRESS or PRUNE each past step. It is rewarded for
+task success minus the cache-adjusted cost. The agent model (Qwen2.5-14B-Instruct-AWQ
+served by vLLM) stays frozen; only the controller learns. The benchmark is ALFWorld,
+a text-based household simulator.
 
-## Live demonstration
+Current status: the selected checkpoints reach 73.3% on 15 validation tasks × 3
+seeds and make **zero memory edits**, so they match full history. This is a
+preliminary result, not a claim of savings. See [docs/vm-runbook.md](docs/vm-runbook.md)
+for the runs still to do.
 
-Run the application on the GPU VM that already contains the dataset, model
-cache, virtual environment, `.env`, and trained controller results.
-
-### Fresh GPU VM
-
-If the VM has only this GitHub checkout, run the root bootstrap. It installs
-Python 3.11 when necessary, creates `$HOME/.venvs/myenv`, installs the serving
-dependencies, downloads ALFWorld, downloads the public Qwen model and frozen
-ALFWorld controller checkpoints from Hugging Face, builds the UI, starts vLLM,
-and launches the demo:
+## Quick start (GPU VM)
 
 ```bash
-chmod +x run.sh
-./run.sh
+git clone <this repo> ~/noesis && cd ~/noesis
+./run.sh                                         # first time: installs, downloads, starts vLLM and the demo
+ssh -N -L 18080:127.0.0.1:8080 ubuntu@VM_IP      # on your laptop, then open http://127.0.0.1:18080
 ```
 
-For a private or gated Hugging Face artifact, provide the token without
-committing it:
+On a VM that is already set up, `scripts/serve.sh start && scripts/serve.sh wait 1200 && scripts/demo.sh`
+starts vLLM and the demo without reinstalling. For a gated Hugging Face artifact, run
+`HF_TOKEN='hf_...' ./run.sh`; never commit the token.
+
+`run.sh` needs Ubuntu/Debian, an NVIDIA GPU with enough VRAM for the 14B AWQ
+model, internet access and about 30 GB of disk. It does not train or run the
+final evaluation. Keep its terminal open while the demo runs; Ctrl-C stops the
+demo and vLLM (`NOESIS_KEEP_VLLM=1` keeps vLLM running).
+
+## What the website shows
+
+The page has four tabs under a sticky top bar:
+
+- **Overview**: what the project does and what happens on each turn.
+- **Run**: pick a task, a memory manager and a seed, then press **Run episode**.
+  Each real Qwen call appears as it finishes: the model output, the ALFWorld
+  response, the memory decision, the edit-gate probability, prompt size, a
+  per-turn cost chart split by cache outcome, Qwen time and controller time.
+- **Compare**: every finished run on the same task and seed, side by side:
+  tokens, simulated cost and its change against no controller, cached share,
+  edits, Qwen time per call and controller time per decision.
+- **Guide**: a glossary and a description of each memory manager.
+
+Memory managers you can run on the same task and seed:
+
+| Option | What it does |
+|---|---|
+| Noesis controller | The trained PPO checkpoint, unchanged |
+| No controller | Full history; the baseline |
+| Sliding window | Drops steps older than the last 2 turns |
+| Observation masking | Replaces observations older than 2 turns with a placeholder |
+| Threshold compaction | Above 3,500 prompt tokens, compresses then prunes old observations |
+| Forced edits (demo) | Above 80% prompt fill, compresses or prunes the oldest observation by coin flip, so edits are visible; not a learned result |
+
+Only one episode runs at a time. Browsing never triggers inference, and only
+validation tasks are exposed. Downloaded episodes (JSON) can be reopened on the
+page without the model server. Costs use the `local-vllm-illustrative` profile:
+simulated normalized units, not money or measured vLLM cache hits.
+
+## Comparing methods offline
+
+Both commands read saved `records.jsonl` files and need no GPU:
 
 ```bash
-HF_TOKEN='hf_...' ./run.sh
+python -m memory_rl.evaluation.compare results/*/records.jsonl   # every method vs full history, paired 95% CIs
+python -m memory_rl.evaluation.reprice results/*/records.jsonl   # same episodes re-billed at other cache-read prices
 ```
 
-The bootstrap does not train controllers or run the final evaluation. It
-requires an Ubuntu/Debian VM with an NVIDIA GPU, internet access, roughly
-30 GB free disk space, and enough VRAM for Qwen2.5-14B-Instruct-AWQ. Keep the
-terminal running while the web demo is in use; press Ctrl-C to stop the demo
-and vLLM. Set `NOESIS_KEEP_VLLM=1` if vLLM should remain running after the
-web process exits.
-
-```bash
-cd ~/noesis
-scripts/serve.sh start
-scripts/serve.sh wait 1200
-scripts/demo.sh
-```
-
-The application binds only to `127.0.0.1:8080`. From your laptop, open a second
-terminal:
-
-```bash
-ssh -N -L 18080:127.0.0.1:8080 ubuntu@YOUR_VM_IP
-```
-
-Open **http://127.0.0.1:18080**. Use your SSH identity with `-i` if required.
-Keep that terminal open while demonstrating.
-
-### What the webpage does
-
-1. Select one ALFWorld **valid_seen** task and one trained PPO checkpoint.
-2. Press **Run live episode**. Browsing the page never generates inference.
-3. Watch the actual Qwen output and the actual ALFWorld observation appear
-   after each call. Select any completed turn to inspect its memory decisions.
-4. Inspect full serialized prompt tokens, protected/fixed tokens, memory
-   tokens, the application budget, simulated cache costs and provider-reported
-   usage separately.
-5. See the honest terminal outcome: solved, context overflow, step limit, or
-   error. There is no silent truncation, action repair, or substitute backend.
-
-Only one episode runs at a time to avoid resource contention. Stop takes effect
-after any in-flight inference call returns. Job snapshots are held in memory;
-the latest eight remain available until the server restarts. Full prompts and
-dataset observations are not written to git or uploaded by the application.
-
-### Balanced exploration (optional demonstration mode)
-
-The default **Trained controller** mode executes checkpoint decisions unchanged.
-The separate **Balanced exploration** option adds a labelled automatic rule:
-at >=80% of the full serialized prompt budget, choose the oldest eligible tool
-observation supporting both valid COMPRESS and PRUNE, then sample one operation
-with equal 50/50 probability. All other items are kept. Below the threshold, or
-when no such observation exists, use the trained recommendation unchanged.
-
-This does not retrain the model or turn random choices into learned behavior.
-Each turn shows the executed decision, its source, prompt fill, and the original
-trained recommendation. The episode seed and derived sampling seed are displayed
-and recorded. Identical states and seeds reproduce the draws; Qwen trajectories
-can still vary. Both operations and successful task completion are not guaranteed
-in any single run. These results use a separate method name and must not be
-reported as unchanged PPO benchmark results.
-
-### Configuration
+## Configuration
 
 The existing `.env` is read by the model client. Never commit credentials.
 
@@ -116,7 +98,7 @@ paths from browser requests. The tokenizer must already be cached locally.
 Checkpoint selection is not retuned by the application, and the final test
 split is not exposed.
 
-### Measured limitations
+## Measured limitations
 
 The completed sweep is preliminary: one seed, up to 10 updates per run, and
 30 validation tasks. Both selected λ=0.3 controllers recorded 73.3% success

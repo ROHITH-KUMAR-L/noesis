@@ -25,7 +25,7 @@ from statistics import mean
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "results_from_vm"
 OUT = ROOT / "comparison_artifacts" / "detailed15"
 FIGS = OUT / "figures"

@@ -63,16 +63,6 @@ const PIPELINE = [
   ["Environment", "ALFWorld, a text household simulator, carries out the action and reports back."],
   ["Bill", "A cache simulator prices the call. An unchanged prompt start is cheap; text after an edit is billed in full."],
 ];
-const GLOSSARY = [
-  ["Turn", "One model call followed by one action in the household."],
-  ["KEEP · COMPRESS · PRUNE", "Leave a past step as is, shorten it to the first words of each line, or remove it from the prompt."],
-  ["Edit gate", "The controller's probability of editing this turn. It edits only at or above the threshold."],
-  ["Prompt cache", "Servers reuse a prompt start they have already seen and bill it at a discount. Editing an early step breaks that reuse for everything after it."],
-  ["Cached share", "The fraction of prompt tokens billed at the cheaper cached rate."],
-  ["Simulated cost", "Illustrative units from the cache simulator, not money."],
-  ["Context budget", "The longest prompt allowed, 6,000 tokens. A run that outgrows it stops."],
-  ["Seed", "Fixes randomness, so runs on the same task and seed are directly comparable."],
-];
 
 const TABS = [["overview", "Overview"], ["run", "Run"], ["compare", "Compare"], ["guide", "Guide"]];
 const tabFromHash = () => {
@@ -208,6 +198,108 @@ function PromptStack() {
         pricing profile. Pruning shortens the prompt, but the steps after the edit are billed in full once more.</figcaption>
     </figure>
   );
+}
+
+// What each memory manager keeps of six past steps (oldest first). Pattern only, for reading the guide.
+// k = kept, c = compressed, p = placeholder, x = dropped, ? = decided per turn by the controller.
+const KEEPS = {
+  trained: "??????",
+  full_history: "kkkkkk",
+  sliding_window: "xxxxkk",
+  obs_masking: "ppppkk",
+  threshold_compaction: "xxcckk",
+  balanced_exploration: "ckkkkk",
+};
+const KEEP_NAME = { k: "kept", c: "compressed", p: "placeholder", x: "dropped", "?": "learned" };
+
+const TERMS = [
+  ["Turn", "One model call followed by one action in the household.", "turn"],
+  ["KEEP · COMPRESS · PRUNE", "Leave a past step as is, shorten it to the first words of each line, or remove it from the prompt.", "actions"],
+  ["Edit gate", "The controller's probability of editing this turn. It edits only at or above the threshold.", "gate"],
+  ["Prompt cache", "Servers reuse a prompt start they have already seen and bill it at a discount. Editing an early step breaks that reuse for everything after it.", "cache"],
+  ["Cached share", "The fraction of prompt tokens billed at the cheaper cached rate.", "share"],
+  ["Simulated cost", "Illustrative units from the cache simulator, not money.", "cost"],
+  ["Context budget", "The longest prompt allowed, 6,000 tokens. A run that outgrows it stops.", "budget"],
+  ["Seed", "Fixes randomness, so runs on the same task and seed are directly comparable.", "seed"],
+];
+
+function Glyph({ kind }) {
+  if (kind === "actions") return <span className="g g-actions"><i className="k">KEEP</i><i className="c">COMPRESS</i><i className="p">PRUNE</i></span>;
+  if (kind === "gate") return <span className="g g-gate"><i style={{ width: "68%" }} /><b style={{ left: "50%" }} /></span>;
+  if (kind === "cache") return <span className="g g-cache"><i className="r" /><i className="r" /><i className="r" /><i className="n" /></span>;
+  if (kind === "share") return <span className="g g-share" />;
+  if (kind === "cost") return <span className="g g-cost">{[3, 4, 4, 5, 6, 6, 7].map((h, i) => <i key={i} style={{ height: `${h * 12}%` }} />)}</span>;
+  if (kind === "budget") return <span className="g g-budget"><i style={{ width: "82%" }} /><b /></span>;
+  if (kind === "seed") return <span className="g g-seed"><i /><i /><i /><i /><i /></span>;
+  return <span className="g g-turn"><i>Qwen</i><em>→</em><i>act</i></span>;
+}
+
+function CopyLine({ text }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1400); } catch { /* clipboard refused */ }
+  };
+  return <div className="cmd"><code>{text}</code>
+    <button className="ghost" onClick={copy} aria-label={`Copy ${text}`}>{done ? "Copied" : "Copy"}</button></div>;
+}
+
+const RUN_STEPS = [
+  ["Start the model server", "On the GPU machine. Loads the frozen Qwen 14B model into vLLM.", "scripts/serve.sh start"],
+  ["Start the demo", "Serves this website and the episode API on port 8080.", "scripts/demo.sh"],
+  ["Open it from your laptop", "Forward the port over SSH, then open localhost:18080.", "ssh -N -L 18080:127.0.0.1:8080 ubuntu@<vm-ip>"],
+  ["Run the benchmark", "All memory managers on 15 validation tasks × 3 seeds.", "scripts/run_preliminary_eval.sh --include-token --baselines --overwrite"],
+  ["Compare and re-price", "Tables with paired 95% intervals, and the same runs at other cache prices.", "python -m memory_rl.evaluation.compare results/preliminary_*/records.jsonl"],
+];
+
+function Guide({ onRun }) {
+  return <>
+    <section className="guide-hero">
+      <Logo busy size={44} />
+      <div>
+        <p className="kicker">Guide</p>
+        <h2>How to read Noesis</h2>
+        <p>The words on these pages, the memory managers you can pick, and how to run everything yourself.</p>
+      </div>
+      <nav className="guide-nav" aria-label="Guide sections">
+        <a href="#guide" onClick={(e) => { e.preventDefault(); document.getElementById("g-terms")?.scrollIntoView({ behavior: "smooth" }); }}>Terms</a>
+        <a href="#guide" onClick={(e) => { e.preventDefault(); document.getElementById("g-managers")?.scrollIntoView({ behavior: "smooth" }); }}>Memory managers</a>
+        <a href="#guide" onClick={(e) => { e.preventDefault(); document.getElementById("g-run")?.scrollIntoView({ behavior: "smooth" }); }}>Run it yourself</a>
+      </nav>
+    </section>
+
+    <section className="band" id="g-terms" aria-labelledby="terms-title">
+      <h2 id="terms-title">Terms</h2>
+      <div className="terms">{TERMS.map(([term, text, kind], i) => <article key={term} className="term" style={{ "--i": i }}>
+        <Glyph kind={kind} />
+        <h3>{term}</h3>
+        <p>{text}</p>
+      </article>)}</div>
+    </section>
+
+    <section className="band" id="g-managers" aria-labelledby="managers-title">
+      <h2 id="managers-title">Memory managers</h2>
+      <p className="lede">Each row shows what a manager does with six past steps, oldest on the left. The pattern is
+        a reading aid; the real decisions for a run appear turn by turn on the Run tab.</p>
+      <div className="keeps-legend">{Object.entries(KEEP_NAME).map(([k, name]) =>
+        <span key={k}><i className={`kb ${k === "?" ? "q" : k}`} />{name}</span>)}</div>
+      <ul className="managers">{METHODS.map(([key, label, text]) => <li key={key}>
+        <div className="mtext"><strong>{label}</strong><p>{text}</p></div>
+        <div className="keeps" aria-label={`${label}: ${[...KEEPS[key]].map((k) => KEEP_NAME[k]).join(", ")}`}>
+          {[...KEEPS[key]].map((k, i) => <i key={i} className={`kb ${k === "?" ? "q" : k}`} style={{ "--i": i }} />)}
+          <i className="kb now" title="new step" />
+        </div>
+        <button className="ghost" onClick={() => onRun(key)}>Run this</button>
+      </li>)}</ul>
+    </section>
+
+    <section className="band" id="g-run" aria-labelledby="run-title-g">
+      <h2 id="run-title-g">Run it yourself</h2>
+      <ol className="runsteps">{RUN_STEPS.map(([title, text, cmd]) => <li key={title}>
+        <div><h3>{title}</h3><p>{text}</p></div>
+        <CopyLine text={cmd} />
+      </li>)}</ol>
+    </section>
+  </>;
 }
 
 function Bar({ value, max, label }) {
@@ -765,21 +857,7 @@ export default function App() {
           </div>
         </section>)}
 
-      {tab === "guide" && <>
-        <section className="band reference" aria-labelledby="glossary-title">
-          <h2 id="glossary-title">Reading this page</h2>
-          <dl>{GLOSSARY.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}</dl>
-        </section>
-        <section className="band reference" aria-labelledby="methods-title">
-          <h2 id="methods-title">Memory managers</h2>
-          <dl>{METHODS.map(([key, label, text]) => <div key={key}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
-        </section>
-        <section className="band reference" aria-labelledby="local-title">
-          <h2 id="local-title">Run it yourself</h2>
-          <p className="muted small">On the GPU machine, start the model server and the demo, then open the forwarded port.</p>
-          <pre>{["scripts/demo.sh", "# benchmark comparison over saved records:", "python -m memory_rl.evaluation.compare results/*/records.jsonl"].join("\n")}</pre>
-        </section>
-      </>}
+      {tab === "guide" && <Guide onRun={(key) => { setMode(key); setTab("run"); }} />}
       </main>
 
       <footer>Noesis · cache-aware memory control for LLM agents · Only ALFWorld validation tasks are exposed.</footer>

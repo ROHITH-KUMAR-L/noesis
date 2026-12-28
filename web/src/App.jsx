@@ -130,6 +130,86 @@ function CostChart({ turns, selected, onSelect }) {
   );
 }
 
+function Logo({ busy = false, size }) {
+  // Same mark as public/favicon.svg: two cached prompt blocks and the new one.
+  return <svg className={`logo${busy ? " busy" : ""}`} viewBox="0 0 32 32" aria-hidden="true"
+    style={size ? { width: size, height: size } : undefined}>
+    <rect width="32" height="32" rx="8" fill="#0f766e" />
+    <rect className="b1" x="7" y="8" width="18" height="4" rx="2" fill="#fff" />
+    <rect className="b2" x="7" y="14" width="18" height="4" rx="2" fill="#fff" fillOpacity=".62" />
+    <rect className="b3" x="7" y="20" width="10" height="4" rx="2" fill="#fbbf24" />
+  </svg>;
+}
+
+// Schematic cache bill: every step is one unit; a cached unit costs 0.1.
+const STACK_TURNS = 6;
+const EDIT_TURN = 4;
+function stackRows(mode, turn) {
+  const rows = [];
+  for (let step = 1; step <= turn; step += 1) {
+    if (mode === "prune" && step === 2 && turn >= EDIT_TURN) {
+      rows.push({ step, kind: "gone" });
+      continue;
+    }
+    let kind = step === turn ? "new" : "read";
+    if (mode === "prune" && turn === EDIT_TURN && step > 2 && step < turn) kind = "rebill";
+    rows.push({ step, kind });
+  }
+  return rows;
+}
+const callCost = (rows) => rows.reduce((sum, r) => sum + (r.kind === "gone" ? 0 : r.kind === "read" ? 0.1 : 1), 0);
+const episodeCost = (mode, turn) => {
+  let total = 0;
+  for (let t = 1; t <= turn; t += 1) total += callCost(stackRows(mode, t));
+  return total;
+};
+const STACK_LABEL = { read: "cached, 0.1×", new: "new step, 1×", rebill: "re-billed, 1×", gone: "pruned" };
+
+function PromptStack() {
+  const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const [mode, setMode] = useState("keep");
+  const [turn, setTurn] = useState(reduced ? STACK_TURNS : 1);
+  const [playing, setPlaying] = useState(!reduced);
+  useEffect(() => {
+    if (!playing) return undefined;
+    const id = setInterval(() => setTurn((t) => (t >= STACK_TURNS ? 1 : t + 1)), 1400);
+    return () => clearInterval(id);
+  }, [playing]);
+  const rows = stackRows(mode, turn);
+  const keep = episodeCost("keep", turn);
+  const prune = episodeCost("prune", turn);
+  return (
+    <figure className="stack-fig" aria-label="Animated schematic of the prompt sent on each turn">
+      <div className="stack-top">
+        <div className="seg" role="group" aria-label="Memory choice">
+          <button aria-pressed={mode === "keep"} onClick={() => setMode("keep")}>History kept</button>
+          <button aria-pressed={mode === "prune"} onClick={() => setMode("prune")}>Step 2 pruned at turn {EDIT_TURN}</button>
+        </div>
+        <div className="stack-ctl">
+          <button className="ghost" aria-label="Previous turn" onClick={() => { setPlaying(false); setTurn((t) => Math.max(1, t - 1)); }}>‹</button>
+          <button className="ghost" onClick={() => setPlaying((p) => !p)}>{playing ? "Pause" : "Play"}</button>
+          <button className="ghost" aria-label="Next turn" onClick={() => { setPlaying(false); setTurn((t) => Math.min(STACK_TURNS, t + 1)); }}>›</button>
+        </div>
+      </div>
+      <p className="stack-turn">Prompt sent at <b>turn {turn}</b></p>
+      <ol className="stack" aria-live="polite">
+        {rows.map((r) => <li key={`${mode}-${r.step}`} className={`sr ${r.kind}`}>
+          <span className="sl">step {r.step}</span>
+          <span className="sb"><i /></span>
+          <span className="sk">{STACK_LABEL[r.kind]}</span>
+        </li>)}
+      </ol>
+      <div className="stack-bill">
+        <div><span>This call</span><b>{callCost(rows).toFixed(1)}</b></div>
+        <div className={mode === "keep" ? "on" : ""}><span>Episode, history kept</span><b>{keep.toFixed(1)}</b></div>
+        <div className={mode === "prune" ? "on" : ""}><span>Episode, step 2 pruned</span><b>{prune.toFixed(1)}</b></div>
+      </div>
+      <figcaption className="muted">Schematic: each step is one unit and a cached unit costs 0.1×, as in this demo's
+        pricing profile. Pruning shortens the prompt, but the steps after the edit are billed in full once more.</figcaption>
+    </figure>
+  );
+}
+
 function Bar({ value, max, label }) {
   return <span className="cell-bar"><span className="num">{label}</span>
     <span className="track" aria-hidden="true"><span style={{ width: `${max ? (100 * value) / max : 0}%` }} /></span></span>;
@@ -187,8 +267,8 @@ function Benchmark() {
   const maxTokens = Math.max(...rows.map((r) => r.tokens));
   const maxCost = Math.max(...rows.map((r) => r.cost));
   const ppo = rows.find((r) => r.method === "ppo_cache");
-  const best = rows.filter((r) => r.vs_reference?.cost_pct)
-    .sort((a, b) => a.vs_reference.cost_pct[0] - b.vs_reference.cost_pct[0])[0];
+  const best = [...rows].sort((a, b) => a.cost - b.cost)[0];
+  const pct1 = (x) => `${(100 * x).toFixed(1)}%`;
   return (
     <section aria-labelledby="bench-title" className="band bench">
       <div className="section-head">
@@ -200,14 +280,14 @@ function Benchmark() {
       </div>
       <div className="headline">
         {ppo && <div className="hcard teal"><span>Noesis controller, success</span>
-          <b>{pct(ppo.success)}</b><small>vs no controller {ciText(ppo.vs_reference?.success_pp, " pp")}</small></div>}
+          <b>{pct1(ppo.success)}</b><small>vs no controller {ciText(ppo.vs_reference?.success_pp, " pp")}</small></div>}
         {ppo && <div className="hcard blue"><span>Noesis controller, cost / episode</span>
           <b>{ciText(ppo.vs_reference?.cost_pct, "%").split(" ")[0]}</b><small>95% CI {ciText(ppo.vs_reference?.cost_pct, "%").split(" ").slice(1).join(" ")}</small></div>}
         {ppo && <div className="hcard amber"><span>Controller overhead</span>
           <b>{ppo.controller_ms == null ? "–" : `${ppo.controller_ms.toFixed(2)} ms`}</b>
           <small>per decision, vs {ppo.llm_s_per_call.toFixed(2)} s per Qwen call</small></div>}
-        {best && <div className="hcard coral"><span>Cheapest manager</span><b>{best.label.split(" (")[0]}</b>
-          <small>cost {ciText(best.vs_reference.cost_pct, "%")}</small></div>}
+        {best && <div className="hcard coral"><span>Lowest cost / episode</span><b>{best.label.split(" (")[0]}</b>
+          <small>{best.vs_reference ? `cost ${ciText(best.vs_reference.cost_pct, "%")}` : `${best.cost.toFixed(5)} units, the reference`}</small></div>}
       </div>
       <div className="table-wrap"><table>
         <thead><tr><th>Memory manager</th><th className="r">Success</th><th>Δ success</th><th>Prompt tokens / episode</th>
@@ -215,9 +295,9 @@ function Benchmark() {
           <th className="r">Qwen / call</th><th className="r">Controller</th></tr></thead>
         <tbody>{rows.map((r) => <tr key={`${r.method}-${r.knob}`} className={r.method === data.reference ? "ref" : undefined}>
           <th scope="row">{r.label}</th>
-          <td className="r num">{pct(r.success)}</td>
+          <td className="r num">{pct1(r.success)}</td>
           <td className={`num ci ${ciClass(r.vs_reference?.success_pp, false)}`}>{r.vs_reference ? ciText(r.vs_reference.success_pp, " pp") : "reference"}</td>
-          <td><Bar value={r.tokens} max={maxTokens} label={integer(r.tokens)} /></td>
+          <td><Bar value={r.tokens} max={maxTokens} label={integer(Math.round(r.tokens))} /></td>
           <td><Bar value={r.cost} max={maxCost} label={r.cost.toFixed(4)} /></td>
           <td className={`num ci ${ciClass(r.vs_reference?.cost_pct)}`}>{r.vs_reference ? ciText(r.vs_reference.cost_pct, "%") : "reference"}</td>
           <td className="r num">{pct(r.cached_share)}</td>
@@ -410,7 +490,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-in">
           <a className="wordmark" href="#overview" onClick={(e) => { e.preventDefault(); setTab("overview"); }}>
-            <span className="logo" aria-hidden="true" />Noesis</a>
+            <Logo />Noesis</a>
           <nav className="tabs" aria-label="Sections">
             {TABS.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={tab === key ? "page" : undefined}
               onClick={(e) => { e.preventDefault(); setTab(key); }}>{label}
@@ -427,6 +507,7 @@ export default function App() {
       <main className="page">
       {tab === "overview" && <section className="hero">
         <div className="hero-copy">
+          <p className="brand-chip"><Logo busy size={22} />Cache-aware memory control for LLM agents</p>
           <h1>Watch an AI agent work, with and without a <mark>memory controller</mark>.</h1>
           <p className="lead">An LLM agent resends its whole history on every step, so each call costs more than
             the last. Noesis adds a small trained controller that decides, before every call, whether to keep,
@@ -461,24 +542,7 @@ export default function App() {
             shorter, but every token after the edit leaves the cache and is billed in full again.</p>
           <p>So the question is not only <em>what</em> to remove but <em>when</em>. Noesis learns both.</p>
         </div>
-        <figure className="prompts" aria-label="Schematic of two prompts for the same turn">
-          <div className="prow">
-            <span className="plabel">Turn 6, history kept</span>
-            <div className="pbar"><i className="seg-read" style={{ flex: 5 }}>cached steps 1–5</i>
-              <i className="seg-input" style={{ flex: 1 }}>new</i></div>
-          </div>
-          <div className="prow">
-            <span className="plabel">Turn 6, step 2 pruned</span>
-            <div className="pbar"><i className="seg-read" style={{ flex: 1 }}>1</i>
-              <i className="seg-input" style={{ flex: 3.4 }}>3–5 re-billed</i>
-              <i className="seg-input" style={{ flex: 1 }}>new</i><i className="seg-gap" style={{ flex: 0.6 }} /></div>
-          </div>
-          <figcaption>
-            <span><i className="sw" style={{ background: "var(--c-read)" }} />Cache read, 0.1×</span>
-            <span><i className="sw" style={{ background: "var(--c-input)" }} />Uncached input, 1×</span>
-            <span className="muted">Schematic, not to scale.</span>
-          </figcaption>
-        </figure>
+        <PromptStack />
       </section>}
 
       {tab === "overview" && <section className="band" aria-labelledby="ctrl-title">
@@ -549,7 +613,7 @@ export default function App() {
           <div>
             <p className="kicker">{job.sample ? "Sample episode" : replay ? "Saved episode" : "Live episode"}
               {" · "}{methodName(job.mode || "trained")}{job.seed != null && ` · seed ${job.seed}`}</p>
-            <h2>{job.record ? terminalLabel(job.record.terminal_reason)
+            <h2 className="with-logo">{waiting && <Logo busy size={26} />}{job.record ? terminalLabel(job.record.terminal_reason)
               : job.status === "error" ? "Episode failed"
               : job.status === "cancelled" ? "Episode cancelled"
               : job.phase === "waiting_for_qwen" ? `Waiting for Qwen · turn ${job.next_turn}` : "Starting episode…"}</h2>
@@ -564,9 +628,10 @@ export default function App() {
         </div>
 
         {job.sample && <div className="sample-bar">
-          <p>Hand-written sample to show the interface. It is not a model run and not a result.</p>
+          <p>Recorded run of the real system (Qwen 14B on vLLM, ALFWorld validation task 1, seed 0), replayed
+            without a server. One episode is a demonstration; see Compare for the benchmark.</p>
           <div className="seg" role="group" aria-label="Sample memory manager">
-            {["trained", "obs_masking"].map((m) => <button key={m} aria-pressed={job.mode === m}
+            {["trained", "full_history", "obs_masking"].map((m) => <button key={m} aria-pressed={job.mode === m}
               onClick={() => openSample(m)}>{methodName(m)}</button>)}
           </div>
         </div>}
@@ -661,7 +726,7 @@ export default function App() {
           </article>}
         </div>}
       </section> : <section className="run empty">
-        <h2>No episode yet</h2>
+        <h2 className="with-logo"><Logo busy size={30} />No episode yet</h2>
         <p>Pick a task and a memory manager, then press <strong>Run episode</strong>. Each model call appears here as
           soon as it finishes. You can also open an episode file saved from an earlier run.</p>
         <p className="picked"><span>Selected</span><strong>{methodName(mode)}</strong>
@@ -682,7 +747,7 @@ export default function App() {
       {tab === "compare" && (compareRuns.length ? <Comparison runs={compareRuns} onClear={clearRuns} />
         : <section className="band empty compare-empty">
           <div>
-            <h2>Nothing to compare yet</h2>
+            <h2 className="with-logo"><Logo busy size={30} />Nothing to compare yet</h2>
             <p>Finished runs on the same task and seed collect here. Run one episode with the Noesis controller and
               one with <strong>No controller</strong>, then come back.</p>
             <ol className="steps">

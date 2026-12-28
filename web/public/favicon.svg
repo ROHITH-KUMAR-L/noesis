@@ -1,4 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect x="10" y="10" width="19" height="19" rx="4" fill="#c2410c"/>
-  <rect x="3" y="3" width="19" height="19" rx="4" fill="#0f1722"/>
+  <!-- Noesis mark: a prompt as stacked blocks. Two cached steps (white), the new step (amber). -->
+  <rect width="32" height="32" rx="8" fill="#0f766e"/>
+  <rect x="7" y="8" width="18" height="4" rx="2" fill="#ffffff"/>
+  <rect x="7" y="14" width="18" height="4" rx="2" fill="#ffffff" fill-opacity=".62"/>
+  <rect x="7" y="20" width="10" height="4" rx="2" fill="#fbbf24"/>
 </svg>

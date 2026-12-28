@@ -1,0 +1,226 @@
+# Results
+
+All measured numbers for Noesis so far, in one place, for writing the paper, report, poster and slides.
+Every number below comes from a real run. Nothing is estimated or filled in. Where a result is weak or
+negative, it is reported as it is.
+
+Status: **preliminary validation results**. The test split has not been touched.
+
+Last updated: 2026-12-28.
+
+## 1. Setup
+
+| Item | Value |
+|---|---|
+| Benchmark | ALFWorld, `valid_seen` split, first 15 tasks |
+| Seeds | 0, 1, 2 (45 episodes per method) |
+| Agent LLM | Qwen/Qwen2.5-14B-Instruct-AWQ, frozen, served by vLLM on one NVIDIA H200 |
+| Tokenizer | Qwen2.5-14B-Instruct-AWQ, pinned revision `539535859b13` |
+| Pricing profile | `local-vllm-illustrative`: input 1.0 and output 1.0 per M tokens, cache read 0.1×, cache write 1.0×, 16-token blocks, automatic caching |
+| Context budget | 6,000 prompt tokens; an episode that exceeds it stops (`context_overflow`) |
+| Step limit | 50 environment steps (`step_limit`) |
+| Cost | Simulated, cache-weighted units from the prefix-cache simulator (`memory_rl/cost`). Not USD, and not vLLM's own cache hits |
+| Code | commit `25169a5`; all seven methods ran at the same time with 6 episodes in parallel each, so latency is measured under the same load |
+| Statistics | Means over 45 episodes. Differences against *No controller* are paired by task, with 95% bootstrap intervals. An interval that includes 0 is not a measured difference |
+
+Methods:
+
+| Method | What it does |
+|---|---|
+| No controller (full history) | Every past step is resent unchanged. The reference |
+| PPO controller, cache-aware reward | Noesis: trained PPO gate + KEEP/COMPRESS/PRUNE head, reward = success − λ·(cache-adjusted cost), λ = 0.3 |
+| PPO controller, token reward | Same network and training, reward penalises prompt tokens instead of billed cost, λ = 0.3 |
+| Sliding window (2) | Keeps only the last 2 turns |
+| Observation masking (2) | Replaces observations older than 2 turns with a placeholder |
+| Threshold compaction (3500) | Above 3,500 prompt tokens, compresses and prunes old observations |
+| CADOC-style rule (2) | Analytical cache-aware compaction rule after CADOC |
+
+## 2. Main result: with vs without a memory controller
+
+| Method | Success | Prompt tokens / episode | Cost / episode | Cached share | Edits / episode | Model calls / episode |
+|---|---|---|---|---|---|---|
+| **No controller (full history)** | 80.0% | 41,279 | 0.00797 | 90.7% | 0.00 | 13.8 |
+| **PPO controller, cache-aware reward** | 80.0% | 42,387 | 0.00812 | 90.8% | 0.00 | 14.0 |
+| PPO controller, token reward | 77.8% | 44,188 | 0.00839 | 91.0% | 0.00 | 14.4 |
+| CADOC-style rule (2) | 77.8% | 43,086 | 0.00956 | 87.5% | 1.42 | 14.1 |
+| Threshold compaction (3500) | 82.2% | 55,660 | 0.01155 | 89.2% | 1.91 | 22.2 |
+| Observation masking (2) | 75.6% | 45,731 | 0.01252 | 82.0% | 16.22 | 19.2 |
+| Sliding window (2) | 68.9% | 40,109 | 0.01244 | 78.7% | 21.76 | 24.8 |
+
+Difference against No controller (paired by task, mean [95% CI]):
+
+| Method | Success (pp) | Prompt tokens / episode | Cost / episode |
+|---|---|---|---|
+| PPO controller, cache-aware reward | +0.0 [+0.0, +0.0] | +1,108 [−285, +3,100] | **+1.9% [−0.6, +5.4]** (no measured difference) |
+| PPO controller, token reward | −2.2 [−6.7, +0.0] | +2,909 [−272, +7,262] | +5.3% [−0.5, +13.3] (no measured difference) |
+| CADOC-style rule (2) | −2.2 [−6.7, +0.0] | +1,807 [−785, +4,929] | **+19.9% [+5.8, +35.3]** |
+| Threshold compaction (3500) | +2.2 [−13.3, +20.0] | +14,381 [+1,037, +28,985] | **+44.8% [+13.8, +79.3]** |
+| Observation masking (2) | −4.4 [−24.4, +15.6] | +4,452 [−21,155, +27,724] | +57.0% [−9.5, +124.9] |
+| Sliding window (2) | −11.1 [−33.3, +11.1] | −1,170 [−21,733, +15,212] | +56.0% [−0.9, +110.8] |
+
+How episodes ended (out of 45):
+
+| Method | Success | Context overflow | Step limit |
+|---|---|---|---|
+| No controller | 36 | 9 | 0 |
+| PPO, cache reward | 36 | 9 | 0 |
+| PPO, token reward | 35 | 10 | 0 |
+| CADOC-style rule | 35 | 10 | 0 |
+| Threshold compaction | 37 | 0 | 8 |
+| Observation masking | 34 | 0 | 11 |
+| Sliding window | 31 | 0 | 14 |
+
+### What this shows
+
+1. **Every hand-written rule that edits memory raised the simulated bill**, by 20% to 57% per episode at a
+   0.1× cache-read price. For CADOC-style compaction and threshold compaction the 95% interval excludes zero.
+   None of the rules reduced prompt tokens in a way the interval supports either. This replicates, on
+   ALFWorld with a local model, the finding of *Context Has a Price* (arXiv 2611.22238) that removing old
+   context can raise cost under prefix caching.
+2. **Edits made episodes longer.** The rules that edit most (sliding window, observation masking,
+   threshold compaction) needed 19 to 25 model calls per episode against 13.8 for full history, because
+   the agent loses track of what it has already done. The extra calls, plus the cache misses after each
+   edit, are where the cost increase comes from.
+3. **Full history fails only by running out of context.** All 9 of its failures are context overflows at
+   6,000 tokens. The rules that edit avoid every overflow but fail on the step limit instead, so success
+   does not improve: threshold compaction is the only method above full history (+2.2 pp), and its
+   interval crosses zero.
+4. **The learned controller matches full history and is the cheapest controller, but only because it
+   never edits.** Both PPO controllers made 0 edits in all 45 evaluation episodes: with greedy decisions and
+   a 0.5 gate threshold, the gate never produced an edit. The cache-aware PPO controller is therefore
+   behaving as full history, and its +1.9% cost difference is run-to-run noise (see section 6).
+
+### What this does not show
+
+- It does not show that the learned controller beats full history. It ties it by not acting.
+- It does not test the gate's timing against CADOC (claim N2), because the gate never opens.
+- 15 tasks and one training seed are not enough for a final claim. These are validation numbers.
+
+## 3. Latency
+
+Measured in the same run, with all seven methods sharing one H200 (42 episodes in flight).
+
+| Method | Qwen time / call | Episode wall time | Controller CPU time / decision |
+|---|---|---|---|
+| No controller | 0.66 s | 9.0 s | 0.00 ms (no decision work) |
+| PPO controller, cache reward | 0.64 s | 9.0 s | **2.75 ms** |
+| PPO controller, token reward | 0.64 s | 9.3 s | 3.03 ms |
+| CADOC-style rule | 0.66 s | 9.3 s | 0.02 ms |
+| Threshold compaction | 0.54 s | 12.0 s | 0.01 ms |
+| Observation masking | 0.55 s | 10.6 s | 0.02 ms |
+| Sliding window | 0.53 s | 13.2 s | 0.01 ms |
+
+- **The controller adds about 2.8 ms per turn against about 640 ms for the Qwen call, roughly 0.4% of the
+  time per turn.** It runs on CPU and needs no GPU.
+- Rules that shorten the prompt make each Qwen call faster (0.53 to 0.55 s against 0.66 s), but their
+  episodes take longer overall (10.6 to 13.2 s against 9.0 s) because they need more calls.
+- Controller time is per-thread CPU time (`time.thread_time`). An earlier run timed it as wall-clock time
+  and reported 99 to 173 ms. That figure was mostly time spent waiting for Python's GIL while other
+  episode threads ran, not controller work. Timed alone on the VM with small test states, one decision takes about 1.2 ms.
+- Qwen time per call depends on how many episodes share the GPU. Compare latencies only within one run.
+
+## 4. Sensitivity to the cache-read price
+
+The same 315 episodes re-billed at other cache-read multipliers (`memory_rl.evaluation.reprice`; no new
+runs). Cost per episode, with the change against No controller.
+
+| Method | 0.05× | 0.1× | 0.25× | 0.5× | 0.75× | 1.0× (no discount) |
+|---|---|---|---|---|---|---|
+| No controller | 0.00610 | 0.00797 | 0.01359 | 0.02294 | 0.03230 | 0.04165 |
+| PPO, cache reward | +2% | +2% | +2% | +3% | +3% | +3% |
+| PPO, token reward | +5% | +5% | +6% | +7% | +7% | +7% |
+| CADOC-style rule | +26% | +20% | +12% | +7% | +5% | +4% |
+| Threshold compaction | +49% | +45% | +40% | +37% | +36% | +35% |
+| Observation masking | +75% | +57% | +34% | +20% | +14% | +11% |
+| Sliding window | +78% | +56% | +26% | +9% | +2% | **−2%** |
+
+- **The cheaper cached tokens are, the more an edit costs relative to keeping history.** Sliding window
+  goes from +78% at 0.05× to −2% with no cache discount, which is the only setting where any rule is
+  cheaper than full history.
+- This is the effect the price-adaptive policy (N1) is meant to exploit: the best editing behaviour
+  depends on the provider's cache price, so one fixed rule cannot be right for every price.
+
+## 5. Controller training (PPO sweep)
+
+One training seed per setting, `local-vllm-illustrative` profile, 3,553 training tasks, validation on 30
+tasks every 2 updates, early stopping after 3 validations without improvement. Checkpoint chosen by
+validation objective.
+
+| Variant | λ | Updates | Training time | Edits / episode during training (first → last update) | Selected update | Validation success | Validation cost | Validation edits |
+|---|---|---|---|---|---|---|---|---|
+| Cache reward | 0.3 | 10 | 1.2 h | 7.46 → 2.29 | 6 | 73.3% | 0.00910 | 0.0 |
+| Cache reward | 1 | 10 | 1.1 h | 7.46 → 0.54 | 8 | 70.0% | 0.00943 | 0.0 |
+| Cache reward | 3 | 8 | 0.9 h | 7.58 → 0.50 | 2 | 73.3% | 0.00915 | 0.0 |
+| Token reward | 0.3 | 10 | 1.5 h | 7.12 → 9.50 | 4 | 73.3% | 0.00905 | 0.0 |
+| Token reward | 1 | 10 | 1.3 h | 7.46 → 3.33 | 8 | 73.3% | 0.00925 | 0.0 |
+| Token reward | 3 | 10 | 1.4 h | 7.25 → 4.75 | 8 | 73.3% | 0.00899 | 0.0 |
+
+- **The cache-aware reward taught the controller to edit less.** Edits during training fell from about 7.5
+  to between 0.5 and 2.3 per episode under the cache reward, and fell less (to 3.3 to 9.5) under the
+  token reward. This is the direction the cache-cost argument predicts.
+- **At evaluation every selected checkpoint makes 0 edits.** Training samples actions stochastically;
+  evaluation is greedy with a 0.5 gate threshold, and the greedy gate never produced an edit.
+  Learning *not* to edit is consistent with section 2, where every editing rule cost more.
+- The validation numbers here (30 tasks, 1 seed, during training) are not comparable to section 2
+  (15 tasks, 3 seeds).
+
+## 6. Run-to-run variation
+
+The same 7 methods were run twice on the same tasks and seeds (the first run at commit `570d943`; its PPO
+rows were rerun later under different load and are left out here). Model sampling under concurrent vLLM batching is not bit-exact,
+so the same policy can produce different episodes.
+
+| Method | Success, run 1 | Success, final | Cost / episode, run 1 | Cost / episode, final |
+|---|---|---|---|---|
+| No controller | 80.0% | 80.0% | 0.00770 | 0.00797 |
+| CADOC-style rule | 75.6% | 77.8% | 0.01002 | 0.00956 |
+| Observation masking | 73.3% | 75.6% | 0.01298 | 0.01252 |
+| Sliding window | 66.7% | 68.9% | 0.01272 | 0.01244 |
+| Threshold compaction | 82.2% | 82.2% | 0.01095 | 0.01155 |
+
+- Between runs, costs moved by 3% to 6% and success by up to 2.2 pp. Differences of that size are noise.
+- Because both PPO controllers make no edits, they send the same prompts as full history, so their gap to
+  full history in section 2 (+1.9% and +5.3%) is a direct measure of this noise.
+- The ordering of the rules and the sign of every cost difference held across both runs.
+
+## 7. Claims supported so far
+
+Supported:
+- Under prefix caching, removing or rewriting old context raised the bill for every rule tested (20% to
+  57% at 0.1×), with intervals excluding zero for CADOC-style and threshold compaction.
+- The size of that penalty depends on the cache price (section 4).
+- A cache-aware RL reward drives a learned controller towards editing less than a token reward does
+  (section 5).
+- The controller's overhead is about 3 ms of CPU per turn, about 0.4% of a turn.
+
+Not yet supported:
+- That the learned controller lowers cost or raises success against full history.
+- That the learned gate edits at better times than CADOC (N2).
+- That one policy adapts to different cache prices (N1): not trained yet.
+- Anything on the test split.
+
+## 8. What would strengthen these results
+
+These need GPU time and the team's approval (see `docs/vm-runbook.md`):
+1. A tighter context budget (for example 4,000 tokens), so that full history overflows more often and an
+   edit has a real benefit to learn.
+2. A lower gate threshold or a no-edit bias sweep at evaluation, to see whether the trained gate's timing
+   is useful when it is allowed to open.
+3. Training over randomised cache prices (N1), then evaluating at 0.05× to 1.0×.
+4. More training seeds (3 or more) and all 30 validation tasks.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `web/public/benchmark.json` | Section 2 as JSON, shown on the website's Compare tab |
+| `results_from_vm/preliminary_*_valid15/records.jsonl` | Per-episode records (not in git) |
+| `results_from_vm/comparison.md`, `reprice.md`, `reprice.csv` | Generated tables (not in git) |
+| `results_from_vm/sweep/*/history.json` | Training histories (not in git) |
+
+Regenerate the tables:
+
+```bash
+python -m memory_rl.evaluation.compare results_from_vm/preliminary_*/records.jsonl --json web/public/benchmark.json
+python -m memory_rl.evaluation.reprice results_from_vm/preliminary_*/records.jsonl --csv reprice.csv
+```

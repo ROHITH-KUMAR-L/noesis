@@ -377,6 +377,59 @@ export default function App() {
         </aside>
       </section>}
 
+      {tab === "overview" && <section className="band why" aria-labelledby="why-title">
+        <div className="why-copy">
+          <p className="kicker">The problem</p>
+          <h2 id="why-title">A shorter prompt can cost more</h2>
+          <p>Model servers cache the start of a prompt they have seen before and bill it at a discount. In this
+            demo's pricing profile a cached token costs 0.1× an uncached one. Removing an early step makes the prompt
+            shorter, but every token after the edit leaves the cache and is billed in full again.</p>
+          <p>So the question is not only <em>what</em> to remove but <em>when</em>. Noesis learns both.</p>
+        </div>
+        <figure className="prompts" aria-label="Schematic of two prompts for the same turn">
+          <div className="prow">
+            <span className="plabel">Turn 6, history kept</span>
+            <div className="pbar"><i className="seg-read" style={{ flex: 5 }}>cached steps 1–5</i>
+              <i className="seg-input" style={{ flex: 1 }}>new</i></div>
+          </div>
+          <div className="prow">
+            <span className="plabel">Turn 6, step 2 pruned</span>
+            <div className="pbar"><i className="seg-read" style={{ flex: 1 }}>1</i>
+              <i className="seg-input" style={{ flex: 3.4 }}>3–5 re-billed</i>
+              <i className="seg-input" style={{ flex: 1 }}>new</i><i className="seg-gap" style={{ flex: 0.6 }} /></div>
+          </div>
+          <figcaption>
+            <span><i className="sw" style={{ background: "var(--c-read)" }} />Cache read, 0.1×</span>
+            <span><i className="sw" style={{ background: "var(--c-input)" }} />Uncached input, 1×</span>
+            <span className="muted">Schematic, not to scale.</span>
+          </figcaption>
+        </figure>
+      </section>}
+
+      {tab === "overview" && <section className="band" aria-labelledby="ctrl-title">
+        <p className="kicker">The controller</p>
+        <h2 id="ctrl-title">A small policy beside a frozen model</h2>
+        <div className="cols3">
+          <div><h3>Sees</h3><p>For each past step: its age, size, type and how much of the prompt follows it.
+            For the call: how full the context is, how much was cached last turn and the provider's cache price.</p></div>
+          <div><h3>Decides</h3><p>A gate chooses whether to edit at all this turn. If it edits, each past step
+            gets KEEP, COMPRESS or PRUNE. Actions that are not allowed get probability zero.</p></div>
+          <div><h3>Learns from</h3><p>Task success minus the simulated bill after cache discounts, trained with
+            PPO. Only the controller has weights to train; Qwen is never fine-tuned.</p></div>
+        </div>
+      </section>}
+
+      {tab === "overview" && <section className="band" aria-labelledby="mm-title">
+        <p className="kicker">Compare against</p>
+        <h2 id="mm-title">Memory managers you can run</h2>
+        <ul className="mm">
+          {METHODS.map(([key, label, text]) => <li key={key}>
+            <div><strong>{label}</strong><p>{text}</p></div>
+            <button className="ghost" onClick={() => { setMode(key); setTab("run"); }}>Run this</button>
+          </li>)}
+        </ul>
+      </section>}
+
       {tab === "run" && <div className="workspace">
         <form className="console" onSubmit={start} aria-labelledby="run-title">
           <h2 id="run-title">Run an episode</h2>
@@ -536,14 +589,40 @@ export default function App() {
         <h2>No episode yet</h2>
         <p>Pick a task and a memory manager, then press <strong>Run episode</strong>. Each model call appears here as
           soon as it finishes. You can also open an episode file saved from an earlier run.</p>
+        <p className="picked"><span>Selected</span><strong>{methodName(mode)}</strong>
+          {METHODS.find(([key]) => key === mode)?.[2]}</p>
+        <dl className="kpis ghost-kpis" aria-label="Measures shown after a run">
+          {["Model calls", "Prompt tokens sent", "Cached share", "Simulated cost"].map((label) =>
+            <div key={label}><dt>{label}</dt><dd>—</dd></div>)}
+        </dl>
+        <div className="ghost-chart" aria-hidden="true">
+          {[2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8.5, 9].map((h, i) => <span key={i} style={{ height: `${h * 10}%` }} />)}
+        </div>
+        <p className="muted small">Cost per model call, split into uncached input, cache read, cache write and output,
+          fills in here. Click any bar to open that turn's prompt, reply and memory decision.</p>
       </section>}
       </div>}
 
       {tab === "compare" && (compareRuns.length ? <Comparison runs={compareRuns} onClear={clearRuns} />
-        : <section className="band empty"><h2>Nothing to compare yet</h2>
-          <p>Finished runs on the same task and seed collect here. Run one episode with the Noesis controller and
-            one with <strong>No controller</strong>, then come back.</p>
-          <button className="primary" onClick={() => setTab("run")}>Go to Run</button></section>)}
+        : <section className="band empty compare-empty">
+          <div>
+            <h2>Nothing to compare yet</h2>
+            <p>Finished runs on the same task and seed collect here. Run one episode with the Noesis controller and
+              one with <strong>No controller</strong>, then come back.</p>
+            <ol className="steps">
+              <li>Run the default task with <strong>Noesis controller</strong>.</li>
+              <li>Run the same task and seed with <strong>No controller</strong>.</li>
+              <li>Add a rule such as <strong>Observation masking</strong> to see a third point.</li>
+            </ol>
+            <button className="primary" onClick={() => setTab("run")}>Go to Run</button>
+          </div>
+          <div className="ghost-table" aria-hidden="true">
+            <div className="gt-head"><span>Memory manager</span><span>Prompt tokens</span><span>Simulated cost</span><span>Qwen / call</span></div>
+            {["Noesis controller", "No controller", "Observation masking"].map((name) =>
+              <div key={name} className="gt-row"><span>{name}</span><i /><i /><i /></div>)}
+            <p>Each column also shows the change against <strong>No controller</strong>.</p>
+          </div>
+        </section>)}
 
       {tab === "guide" && <>
         <section className="band reference" aria-labelledby="glossary-title">
@@ -562,7 +641,7 @@ export default function App() {
       </>}
       </main>
 
-      <footer>Noesis · AIML Experiential Learning, RVCE · Only ALFWorld validation tasks are exposed.</footer>
+      <footer>Noesis · cache-aware memory control for LLM agents · Only ALFWorld validation tasks are exposed.</footer>
     </div>
   );
 }

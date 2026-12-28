@@ -201,6 +201,8 @@ Not yet supported:
 
 ## 8. What would strengthen these results
 
+The step-by-step plan, with the target and commands, is in [`NEXT_STEPS.md`](NEXT_STEPS.md).
+
 These need GPU time and the team's approval (see `docs/vm-runbook.md`):
 1. A tighter context budget (for example 4,000 tokens), so that full history overflows more often and an
    edit has a real benefit to learn.
@@ -294,3 +296,15 @@ The gate only opens at a threshold of 0.1; at 0.2 and above the trained controll
    a 4,000-token budget, where an edit can save an episode, is the experiment that can show whether a
    learned, cache-aware gate gets the success of the editing rules at a lower cost. It needs several GPU
    hours and has not been run.
+
+### 9.2 Bottom line
+
+- The learned controller **does not yet beat full history**. At both budgets the selected
+  controller makes no edits, so it sends the same prompts; the small gains in the tables are
+  run-to-run variation.
+- Every editing rule costs more than full history, at both budgets.
+- At 4,000 tokens there is a real success/cost trade-off (masking +24 pp success for +71% cost).
+  A controller retrained at that budget is the experiment that can turn the tie into a win.
+  The plan is in [`NEXT_STEPS.md`](NEXT_STEPS.md).
+- Study records are in `results_from_vm/study/` (not in git): `tune_*` (tasks 16 to 30),
+  `rep_c6000_*` and `rep_c4000_*` (tasks 1 to 15), `selected.json`, `cmp_c6000.md`, `cmp_c4000.md`.

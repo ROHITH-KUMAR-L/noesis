@@ -60,7 +60,7 @@ def meta() -> dict[str, Any]:
         }
     except Exception as exc:
         raise HTTPException(
-            503, "ALFWorld demo is not configured. Check ALFWORLD_DATA, "
+            503, "ALFWorld is not configured. Check ALFWORLD_DATA, "
             f"NOESIS_CHECKPOINTS and the Qwen endpoint ({type(exc).__name__}).",
         ) from exc
 

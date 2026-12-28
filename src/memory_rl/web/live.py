@@ -80,7 +80,7 @@ def validate_local_endpoint(config: LLMConfig) -> None:
         if parsed.scheme not in ("http", "https") or parsed.hostname not in (
             "127.0.0.1", "localhost", "::1",
         ):
-            raise ValueError("live demo requires a loopback Qwen endpoint; paid endpoints disabled")
+            raise ValueError("live runs require a loopback Qwen endpoint; paid endpoints disabled")
 
 
 def validate_profile(meta: dict[str, Any], profile: PricingProfile) -> None:

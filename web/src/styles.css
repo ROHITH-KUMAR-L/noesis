@@ -1,4 +1,4 @@
-/* Noesis web demo. Light only. Tokens first; components use only these. */
+/* Noesis web UI. Light only. Tokens first; components use only these. */
 :root {
   color-scheme: light;
   --bg: #f4f5f7;

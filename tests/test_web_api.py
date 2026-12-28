@@ -81,7 +81,7 @@ def test_missing_setup_is_explicit_503(client, monkeypatch) -> None:
     monkeypatch.setattr(web, "checkpoint_catalog", lambda _: {})
     result = client.get("/api/meta")
     assert result.status_code == 503
-    assert "ALFWorld demo is not configured" in result.json()["detail"]
+    assert "ALFWorld is not configured" in result.json()["detail"]
 
 
 def test_start_with_missing_dataset_returns_actionable_503(client, monkeypatch) -> None:

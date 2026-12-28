@@ -4,10 +4,10 @@ import "./styles.css";
 async function api(path, options = {}) {
   let response;
   try { response = await fetch(path, options); } catch {
-    throw new Error("Cannot reach the Noesis server. Start it with scripts/demo.sh, or open a saved episode.");
+    throw new Error("Cannot reach the Noesis server. Start it on the GPU machine, or open a saved episode.");
   }
   const body = await response.json().catch(() => {
-    throw new Error(`The Noesis server did not answer (${response.status}). Start it with scripts/demo.sh, or open a saved episode.`);
+    throw new Error(`The Noesis server did not answer (${response.status}). Start it on the GPU machine, or open a saved episode.`);
   });
   if (!response.ok) {
     const err = new Error(body.detail || `Request failed (${response.status})`);
@@ -50,7 +50,7 @@ const METHODS = [
   ["sliding_window", "Sliding window", "Rule: drops every step older than the last two turns."],
   ["obs_masking", "Observation masking", "Rule: replaces observations older than two turns with a short placeholder."],
   ["threshold_compaction", "Threshold compaction", "Rule: above 3,500 prompt tokens, compresses and prunes old observations."],
-  ["balanced_exploration", "Forced edits (demo)", "Above 80% prompt fill, compresses or prunes the oldest observation by coin flip."],
+  ["balanced_exploration", "Forced edits", "Above 80% prompt fill, compresses or prunes the oldest observation by coin flip."],
 ];
 const SAMPLE = import.meta.env.VITE_SAMPLE === "1";
 const methodName = (mode) => METHODS.find(([key]) => key === mode)?.[1] || mode;
@@ -194,8 +194,8 @@ function PromptStack() {
         <div className={mode === "keep" ? "on" : ""}><span>Episode, history kept</span><b>{keep.toFixed(1)}</b></div>
         <div className={mode === "prune" ? "on" : ""}><span>Episode, step 2 pruned</span><b>{prune.toFixed(1)}</b></div>
       </div>
-      <figcaption className="muted">Schematic: each step is one unit and a cached unit costs 0.1×, as in this demo's
-        pricing profile. Pruning shortens the prompt, but the steps after the edit are billed in full once more.</figcaption>
+      <figcaption className="muted">Schematic: each step is one unit and a cached unit costs 0.1×, as in the pricing
+        profile used here. Pruning shortens the prompt, but the steps after the edit are billed in full once more.</figcaption>
     </figure>
   );
 }
@@ -245,7 +245,7 @@ function CopyLine({ text }) {
 
 const RUN_STEPS = [
   ["Start the model server", "On the GPU machine. Loads the frozen Qwen 14B model into vLLM.", "scripts/serve.sh start"],
-  ["Start the demo", "Serves this website and the episode API on port 8080.", "scripts/demo.sh"],
+  ["Start the web server", "Serves this website and the episode API on port 8080.", "python -m memory_rl.web --host 127.0.0.1 --port 8080"],
   ["Open it from your laptop", "Forward the port over SSH, then open localhost:18080.", "ssh -N -L 18080:127.0.0.1:8080 ubuntu@<vm-ip>"],
   ["Run the benchmark", "All memory managers on 15 validation tasks × 3 seeds.", "scripts/run_preliminary_eval.sh --include-token --baselines --overwrite"],
   ["Compare and re-price", "Tables with paired 95% intervals, and the same runs at other cache prices.", "python -m memory_rl.evaluation.compare results/preliminary_*/records.jsonl"],
@@ -319,7 +319,7 @@ function Comparison({ runs, onClear }) {
       <div className="section-head">
         <div><h2 id="compare-title">Comparison</h2>
           <p>Finished runs on this task and seed. Run it once with <strong>No controller</strong> to get the
-            baseline. One task is a demonstration, not a benchmark result.</p></div>
+            baseline. One task is a single example, not a benchmark result.</p></div>
         <button className="ghost" onClick={onClear}>Clear</button>
       </div>
       <div className="table-wrap"><table>
@@ -621,7 +621,7 @@ export default function App() {
             <li>Switch Memory manager to <strong>No controller</strong> and run the same task and seed.</li>
             <li>Open <strong>Compare</strong> to see tokens, cost and time side by side.</li>
           </ol>
-          <p>One task is a demonstration. Benchmark numbers come from the evaluation scripts, not this page.</p>
+          <p>One task is a single example. Benchmark numbers come from the evaluation scripts, not this page.</p>
         </aside>
       </section>}
 
@@ -630,7 +630,7 @@ export default function App() {
           <p className="kicker">The problem</p>
           <h2 id="why-title">A shorter prompt can cost more</h2>
           <p>Model servers cache the start of a prompt they have seen before and bill it at a discount. In this
-            demo's pricing profile a cached token costs 0.1× an uncached one. Removing an early step makes the prompt
+            site's pricing profile a cached token costs 0.1× an uncached one. Removing an early step makes the prompt
             shorter, but every token after the edit leaves the cache and is billed in full again.</p>
           <p>So the question is not only <em>what</em> to remove but <em>when</em>. Noesis learns both.</p>
         </div>
@@ -721,7 +721,7 @@ export default function App() {
 
         {job.sample && <div className="sample-bar">
           <p>Recorded run of the real system (Qwen 14B on vLLM, ALFWorld validation task 1, seed 0), replayed
-            without a server. One episode is a demonstration; see Compare for the benchmark.</p>
+            without a server. One episode is a single example; see Compare for the benchmark.</p>
           <div className="seg" role="group" aria-label="Sample memory manager">
             {["trained", "full_history", "obs_masking"].map((m) => <button key={m} aria-pressed={job.mode === m}
               onClick={() => openSample(m)}>{methodName(m)}</button>)}

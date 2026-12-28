@@ -138,6 +138,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--split", choices=["train", "valid", "test"])
     parser.add_argument("--profiles", nargs="+")
     parser.add_argument("--tasks", type=int, help="first N tasks of the split")
+    parser.add_argument(
+        "--task-start", type=int, default=0,
+        help="skip this many tasks first (e.g. tune on tasks 16-30 with --task-start 15)",
+    )
+    parser.add_argument(
+        "--context-limit", type=int, help="override the loop's context budget (prompt tokens)",
+    )
     parser.add_argument("--seeds", type=int, nargs="+")
     parser.add_argument("--workers", type=int, help="concurrent episodes (one env each)")
     parser.add_argument("--out")
@@ -157,12 +164,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     profiles = args.profiles or cfg.get("profiles", ["anthropic-sonnet-5-5"])
     n_tasks = args.tasks or cfg.get("tasks", 60)
     seeds = args.seeds or cfg.get("seeds", [0, 1, 2])
-    loop_config = build_loop_config(env_name, **cfg.get("loop", {}))
+    loop_overrides = dict(cfg.get("loop", {}))
+    if args.context_limit:
+        loop_overrides["context_limit_tokens"] = args.context_limit
+    loop_config = build_loop_config(env_name, **loop_overrides)
     workers = max(1, int(args.workers or cfg.get("workers", 1)))
     if args.smoke:
         n_tasks, seeds, profiles = 2, [0], profiles[:1]
         workers = 1
-    task_ids = list(env.task_ids(split))[:n_tasks]
+    start = max(0, int(args.task_start))
+    task_ids = list(env.task_ids(split))[start:start + n_tasks]
 
     if args.method:
         grid = {args.method: [args.knob] if args.knob is not None else None}
@@ -214,6 +225,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "split": split,
         "profiles": profiles,
         "tasks": n_tasks,
+        "task_start": start,
+        "context_limit_tokens": loop_config.context_limit_tokens,
         "seeds": seeds,
         "workers": workers,
         "llm": llm.name,

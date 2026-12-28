@@ -224,3 +224,18 @@ Regenerate the tables:
 python -m memory_rl.evaluation.compare results_from_vm/preliminary_*/records.jsonl --json web/public/benchmark.json
 python -m memory_rl.evaluation.reprice results_from_vm/preliminary_*/records.jsonl --csv reprice.csv
 ```
+
+## 9. Gate threshold and context budget study (protocol fixed before running)
+
+Written before these runs, so the choice cannot follow the results.
+
+- **Question.** Does the trained cache-aware controller do better when its gate is allowed to open
+  (lower edit threshold), and when the context budget is tight enough that full history runs out of room?
+- **Budgets.** 6,000 tokens (the training budget) and 4,000 tokens.
+- **Thresholds.** 0.5 (default), 0.3, 0.2, 0.1, for the cache-aware PPO controller only.
+- **Tuning set.** Validation tasks 16 to 30, seeds 0, 1, 2. These tasks are not in the tables above.
+- **Selection rule.** For each budget, pick the threshold with the lowest mean cost per episode among
+  those whose success on the tuning set is at least full history's success on the same tasks. If none
+  qualifies, keep 0.5.
+- **Reporting set.** Validation tasks 1 to 15, seeds 0, 1, 2, every method, at both budgets. The selected
+  threshold is the headline; the other thresholds are reported as well, not hidden.

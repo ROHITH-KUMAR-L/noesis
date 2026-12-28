@@ -51,6 +51,8 @@ def _label(row: Mapping[str, Any]) -> str:
     knob = row.get("knob")
     if knob not in (None, "-", "") and not str(row["method"]).startswith("ppo"):
         name += f" ({knob})"
+    elif str(knob).rpartition("@t")[2] not in ("", "0.5"):
+        name += f", gate ≥ {str(knob).rpartition('@t')[2]}"
     return name
 
 

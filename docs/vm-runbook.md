@@ -75,7 +75,7 @@ baselines edit, so they are where token and cost differences show up.
 The public preview artifact currently shows a hand-written sample. Replace it with
 real runs:
 
-1. Start the demo (`scripts/demo.sh`) and open it through the SSH tunnel.
+1. Start the website (`scripts/web.sh`) and open it through the SSH tunnel.
 2. On one task and seed, run **Noesis controller**, then **No controller**, then
    **Observation masking**. Press **Download JSON** after each.
 3. Build the preview from those files instead of the hand-written sample: put

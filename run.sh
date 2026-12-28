@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild and launch the Noesis live ALFWorld demo on a fresh Ubuntu GPU VM.
+# Rebuild and launch the Noesis live ALFWorld website on a fresh Ubuntu GPU VM.
 #
 # This is intentionally a serving/bootstrap script only. It never runs
 # training or benchmark evaluation.
@@ -189,8 +189,8 @@ log "starting vLLM on http://127.0.0.1:${NOESIS_VLLM_PORT:-8001}"
 NOESIS_MODEL="$MODEL" scripts/serve.sh start
 scripts/serve.sh wait 1200
 
-log "starting the Noesis web demo on http://127.0.0.1:${NOESIS_WEB_PORT:-8080}"
+log "starting the Noesis website on http://127.0.0.1:${NOESIS_WEB_PORT:-8080}"
 printf '%s\n' "Open an SSH tunnel from your laptop:"
 printf '%s\n' "  ssh -N -L 18080:127.0.0.1:${NOESIS_WEB_PORT:-8080} ubuntu@YOUR_VM_IP"
 printf '%s\n' "Then open http://127.0.0.1:18080"
-scripts/demo.sh
+scripts/web.sh

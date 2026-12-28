@@ -21,18 +21,18 @@ for the runs still to do.
 
 ```bash
 git clone <this repo> ~/noesis && cd ~/noesis
-./run.sh                                         # first time: installs, downloads, starts vLLM and the demo
+./run.sh                                         # first time: installs, downloads, starts vLLM and the website
 ssh -N -L 18080:127.0.0.1:8080 ubuntu@VM_IP      # on your laptop, then open http://127.0.0.1:18080
 ```
 
-On a VM that is already set up, `scripts/serve.sh start && scripts/serve.sh wait 1200 && scripts/demo.sh`
-starts vLLM and the demo without reinstalling. For a gated Hugging Face artifact, run
+On a VM that is already set up, `scripts/serve.sh start && scripts/serve.sh wait 1200 && scripts/web.sh`
+starts vLLM and the website without reinstalling. For a gated Hugging Face artifact, run
 `HF_TOKEN='hf_...' ./run.sh`; never commit the token.
 
 `run.sh` needs Ubuntu/Debian, an NVIDIA GPU with enough VRAM for the 14B AWQ
 model, internet access and about 30 GB of disk. It does not train or run the
-final evaluation. Keep its terminal open while the demo runs; Ctrl-C stops the
-demo and vLLM (`NOESIS_KEEP_VLLM=1` keeps vLLM running).
+final evaluation. Keep its terminal open while the website runs; Ctrl-C stops the
+website and vLLM (`NOESIS_KEEP_VLLM=1` keeps vLLM running).
 
 ## What the website shows
 
@@ -57,7 +57,7 @@ Memory managers you can run on the same task and seed:
 | Sliding window | Drops steps older than the last 2 turns |
 | Observation masking | Replaces observations older than 2 turns with a placeholder |
 | Threshold compaction | Above 3,500 prompt tokens, compresses then prunes old observations |
-| Forced edits (demo) | Above 80% prompt fill, compresses or prunes the oldest observation by coin flip, so edits are visible; not a learned result |
+| Forced edits | Above 80% prompt fill, compresses or prunes the oldest observation by coin flip, so edits are visible; not a learned result |
 
 Only one episode runs at a time. Browsing never triggers inference, and only
 validation tasks are exposed. Downloaded episodes (JSON) can be reopened on the
@@ -90,7 +90,7 @@ Optional environment overrides:
   `<run>/history.json`. Default: `results/alfworld_14b_actions_v1/sweep`.
 - `ALFWORLD_DATA`: installed dataset directory; otherwise the ALFWorld cache.
 - `NOESIS_VENV`: virtual environment path; default: `$HOME/.venvs/myenv`.
-- `NOESIS_WEB_PORT`: web port for `scripts/demo.sh`; default: `8080`.
+- `NOESIS_WEB_PORT`: web port for `scripts/web.sh`; default: `8080`.
 
 The live runner checks the checkpoint's environment, model, exact tokenizer
 revision, schema and saved loop configuration. It does not accept arbitrary
@@ -105,7 +105,7 @@ The completed sweep is preliminary: one seed, up to 10 updates per run, and
 with **zero memory edits** in their best validation rows. This does not
 establish better memory management than full history.
 
-The web demonstration uses those actual policies unchanged. A run may succeed
+The website uses those actual policies unchanged. A run may succeed
 or fail; it is not a guaranteed-success animation. Costs under
 `local-vllm-illustrative` are **simulated normalized units**, not measured USD,
 GPU rental savings, or actual vLLM prefix-cache hits.
@@ -150,7 +150,7 @@ docker compose up --build
 Compose uses host networking to reach the existing loopback model endpoint;
 the web application itself binds to loopback. Configs, controllers and dataset
 mounts are read-only; the HF cache is a separate mount. The native
-`scripts/demo.sh` path is recommended on the already-provisioned VM.
+`scripts/web.sh` path is recommended on the already-provisioned VM.
 
 ## Testing policy
 

@@ -1,1 +1,1 @@
-"""Demo web UI backend (FastAPI). Requires the [web] extra."""
+"""Web interface backend (FastAPI). Requires the [web] extra."""

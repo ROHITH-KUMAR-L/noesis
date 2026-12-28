@@ -32,7 +32,7 @@ class LLMLinguaCompressor:
     def compress(self, text: str) -> str | None:
         if self._impl is None:
             try:
-                from llmlingua import PromptCompressor # type: ignore
+                from llmlingua import PromptCompressor  # type: ignore
             except ImportError as exc:
                 raise RuntimeError(
                     "LLMLingua baseline needs `uv pip install -e '.[llmlingua]'`"

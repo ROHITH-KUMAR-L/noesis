@@ -77,6 +77,8 @@ def test_jobs_publish_progress_reject_overlap_and_allow_cancel() -> None:
     try:
         assert entered.wait(5)
         assert jobs.get(job)["turns"][0]["llm_text"] == "Action: look"
+        later = jobs.get(job, since=1)
+        assert later["turns"] == [] and later["turns_from"] == 1
         with pytest.raises(RuntimeError, match="running"):
             jobs.start(execute)
         jobs.cancel(job)

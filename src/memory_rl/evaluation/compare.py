@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from memory_rl.evaluation.metrics import aggregate, paired_difference_ci
+from memory_rl.evaluation.metrics import GROUP_KEYS, aggregate, paired_difference_ci
 
 LABELS = {
     "full_history": "No controller (full history)",
@@ -61,6 +61,24 @@ def _per_task(records: Sequence[Mapping[str, Any]], key: str) -> dict[str, float
     return {t: float(np.mean(v)) for t, v in grouped.items()}
 
 
+# The reference is matched on the setup (env, split, pricing), never pooled across setups.
+_SETUP_KEYS = ("env", "split", "pricing_profile")
+
+
+def _group(records: Sequence[Mapping[str, Any]]) -> dict[tuple[Any, ...], list[Mapping[str, Any]]]:
+    groups: dict[tuple[Any, ...], list[Mapping[str, Any]]] = defaultdict(list)
+    for r in records:
+        groups[tuple(r[k] for k in GROUP_KEYS)].append(r)
+    return groups
+
+
+def _reference(
+    records: Sequence[Mapping[str, Any]], row: Mapping[str, Any], reference: str
+) -> list[Mapping[str, Any]]:
+    return [r for r in records if r["method"] == reference
+            and all(r[k] == row[k] for k in _SETUP_KEYS)]
+
+
 def _delta(value: tuple[float, float, float], scale: float = 1.0, digits: int = 1) -> str:
     mean, lo, hi = (x * scale for x in value)
     if math.isnan(mean):
@@ -70,9 +88,7 @@ def _delta(value: tuple[float, float, float], scale: float = 1.0, digits: int = 
 
 def compare(records: Sequence[Mapping[str, Any]], reference: str = "full_history") -> str:
     rows = aggregate(records)
-    groups: dict[tuple[Any, ...], list[Mapping[str, Any]]] = defaultdict(list)
-    for r in records:
-        groups[(r["method"], r["knob"])].append(r)
+    groups = _group(records)
     ref = [r for r in records if r["method"] == reference]
     lines = [
         "| Method | Episodes | Success | Prompt tokens / episode | Cost / episode "
@@ -98,11 +114,12 @@ def compare(records: Sequence[Mapping[str, Any]], reference: str = "full_history
         "| Method | Success (pp) | Prompt tokens / episode | Cost / episode (%) |",
         "|---|---|---|---|",
     ]
-    ref_cost = float(np.mean([r["total_cost"] for r in ref])) or math.nan
     for row in rows:
         if row["method"] == reference:
             continue
-        recs = groups[(row["method"], row["knob"])]
+        recs = groups[tuple(row[k] for k in GROUP_KEYS)]
+        ref = _reference(records, row, reference)
+        ref_cost = float(np.mean([r["total_cost"] for r in ref])) if ref else math.nan
         success = paired_difference_ci(
             _per_task(recs, "success"), _per_task(ref, "success"))
         tokens = paired_difference_ci(
@@ -120,16 +137,61 @@ def compare(records: Sequence[Mapping[str, Any]], reference: str = "full_history
     return "\n".join(lines)
 
 
+def summary(
+    records: Sequence[Mapping[str, Any]], reference: str = "full_history"
+) -> dict[str, Any]:
+    """The same comparison as :func:`compare`, as JSON-ready data (used by the web demo)."""
+    groups = _group(records)
+
+    def ci(value: tuple[float, float, float], scale: float = 1.0) -> list[float] | None:
+        return None if math.isnan(value[0]) else [float(x * scale) for x in value]
+
+    methods = []
+    for row in aggregate(records):
+        recs = groups[tuple(row[k] for k in GROUP_KEYS)]
+        ref = _reference(records, row, reference)
+        ref_cost = float(np.mean([r["total_cost"] for r in ref])) if ref else math.nan
+        item: dict[str, Any] = {
+            "method": row["method"], "knob": row["knob"], "label": _label(row),
+            "episodes": row["episodes"], "success": row["success_mean"],
+            "tokens": row["tokens_mean"], "cost": row["cost_mean"],
+            "cached_share": row["cached_fraction"], "edits": row["edits_mean"],
+            "llm_s_per_call": row["latency_per_call_s"],
+            "controller_ms": row.get("controller_ms_per_decision"),
+        }
+        if ref and row["method"] != reference:
+            item["vs_reference"] = {
+                "success_pp": ci(paired_difference_ci(
+                    _per_task(recs, "success"), _per_task(ref, "success")), 100),
+                "tokens": ci(paired_difference_ci(
+                    _per_task(recs, "prompt_tokens_total"), _per_task(ref, "prompt_tokens_total"))),
+                "cost_pct": ci(paired_difference_ci(
+                    _per_task(recs, "total_cost"), _per_task(ref, "total_cost")), 100 / ref_cost),
+            }
+        methods.append(item)
+    return {
+        "reference": reference,
+        "seeds": sorted({r["seed"] for r in records}),
+        "tasks": len({r["task_id"] for r in records}),
+        "methods": methods,
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("records", nargs="+", help="records.jsonl files")
     parser.add_argument("--reference", default="full_history")
     parser.add_argument("--out", help="also write the Markdown table here")
+    parser.add_argument("--json", help="also write the comparison as JSON here")
     args = parser.parse_args(argv)
-    text = compare(load(args.records), args.reference)
+    records = load(args.records)
+    text = compare(records, args.reference)
     print(text)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
+    if args.json:
+        Path(args.json).write_text(
+            json.dumps(summary(records, args.reference), indent=1) + "\n", encoding="utf-8")
     return 0
 
 

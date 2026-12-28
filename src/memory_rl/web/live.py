@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 import random
@@ -129,14 +128,19 @@ class JobStore:
             }
 
             def publish(data: dict[str, Any]) -> None:
+                # Shallow: published values are never mutated afterwards (turn lists are
+                # passed as fresh copies), and deep-copying every turn on every publish and
+                # poll made each poll cost grow with the episode.
                 with self._lock:
-                    self._jobs[key].update(copy.deepcopy(data))
+                    self._jobs[key].update(data)
 
             def worker() -> None:
                 try:
                     result = execute(publish, cancelled)
                     publish(result)
-                    publish({"status": "cancelled" if cancelled.is_set() else "complete"})
+                    # Stop pressed during the last turn still leaves a full record.
+                    stopped = cancelled.is_set() and result.get("phase") != "finished"
+                    publish({"status": "cancelled" if stopped else "complete"})
                 except Exception as exc:
                     LOG.exception("ALFWorld live episode %s failed", key)
                     publish({
@@ -150,9 +154,14 @@ class JobStore:
             thread.start()
             return key
 
-    def get(self, key: str) -> dict[str, Any]:
+    def get(self, key: str, since: int = 0) -> dict[str, Any]:
+        """Job snapshot; ``since`` drops turns the client already has."""
         with self._lock:
-            return copy.deepcopy(self._jobs[key])
+            job = dict(self._jobs[key])
+        since = max(0, min(since, len(job["turns"])))
+        job["turns"] = job["turns"][since:]
+        job["turns_from"] = since
+        return job
 
     def cancel(self, key: str) -> None:
         with self._lock:
@@ -226,7 +235,9 @@ def run_episode(
             raise ValueError("task is not in ALFWorld valid_seen")
         episode = AgentEpisode(
             env, task_id, seed=request.seed,
-            llm=OpenAICompatibleBackend(replace(config, max_retries=0)),
+            # Cancellation is checked between turns, so a stalled server must fail fast.
+            llm=OpenAICompatibleBackend(
+                replace(config, max_retries=0, timeout_s=min(config.timeout_s, 120.0))),
             meter=CacheAwareCostMeter(profile), tokenizer=tokenizer, profile=profile,
             config=loop, split="valid",
             compressor=getattr(baseline, "compressor", None),
@@ -290,7 +301,7 @@ def run_episode(
             })
             turns.append(turn)
             publish({
-                "phase": "running", "turns": turns,
+                "phase": "running", "turns": list(turns),
                 "elapsed_s": time.monotonic() - started,
             })
         record = episode.record(
@@ -299,7 +310,11 @@ def run_episode(
                 else request.mode if baseline is not None
                 else f"balanced_exploration_{meta['variant']}"
             ),
-            variant=meta["variant"], knob=request.checkpoint,
+            variant="-" if baseline is not None else meta["variant"],
+            knob=(
+                str(BASELINE_MODES[request.mode]) if baseline is not None
+                else request.checkpoint
+            ),
             extra_config={
                 "decision_mode": request.mode,
                 "exploration_threshold": EXPLORATION_FILL,
@@ -312,7 +327,7 @@ def run_episode(
         record["exploration_seed"] = episode.policy_seed
         record["exploration_threshold"] = EXPLORATION_FILL
         return {
-            "phase": "finished", "turns": turns, "record": record,
+            "phase": "finished", "turns": list(turns), "record": record,
             "elapsed_s": time.monotonic() - started,
         }
     finally:

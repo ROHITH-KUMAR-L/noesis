@@ -9,7 +9,11 @@ async function api(path, options = {}) {
   const body = await response.json().catch(() => {
     throw new Error(`The Noesis server did not answer (${response.status}). Start it with scripts/demo.sh, or open a saved episode.`);
   });
-  if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const err = new Error(body.detail || `Request failed (${response.status})`);
+    err.status = response.status;
+    throw err;
+  }
   return body;
 }
 const integer = (n) => Number(n || 0).toLocaleString();
@@ -166,6 +170,66 @@ function Comparison({ runs, onClear }) {
   );
 }
 
+const signed = (x, digits = 1) => `${x > 0 ? "+" : ""}${x.toFixed(digits)}`;
+const ciText = (ci, unit, digits = 1) => (ci ? `${signed(ci[0], digits)}${unit} [${signed(ci[1], digits)}, ${signed(ci[2], digits)}]` : "–");
+const ciClass = (ci, lowerIsBetter = true) => {
+  if (!ci || (ci[1] <= 0 && ci[2] >= 0)) return "flat";
+  return (ci[0] < 0) === lowerIsBetter ? "down" : "up";
+};
+
+function Benchmark() {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    fetch("./benchmark.json").then((r) => (r.ok ? r.json() : null)).then(setData).catch(() => setData(null));
+  }, []);
+  if (!data?.methods?.length) return null;
+  const rows = data.methods;
+  const maxTokens = Math.max(...rows.map((r) => r.tokens));
+  const maxCost = Math.max(...rows.map((r) => r.cost));
+  const ppo = rows.find((r) => r.method === "ppo_cache");
+  const best = rows.filter((r) => r.vs_reference?.cost_pct)
+    .sort((a, b) => a.vs_reference.cost_pct[0] - b.vs_reference.cost_pct[0])[0];
+  return (
+    <section aria-labelledby="bench-title" className="band bench">
+      <div className="section-head">
+        <div><p className="kicker">Benchmark · validation split</p>
+          <h2 id="bench-title">Every memory manager against no controller</h2>
+          <p>{data.tasks} ALFWorld validation tasks × seeds {data.seeds.join(", ")}, the same frozen Qwen model and
+            pricing profile for every row. Differences are paired by task with 95% bootstrap intervals; an interval
+            that crosses zero is not a measured difference. Preliminary, not a test-split result.</p></div>
+      </div>
+      <div className="headline">
+        {ppo && <div className="hcard teal"><span>Noesis controller, success</span>
+          <b>{pct(ppo.success)}</b><small>vs no controller {ciText(ppo.vs_reference?.success_pp, " pp")}</small></div>}
+        {ppo && <div className="hcard blue"><span>Noesis controller, cost / episode</span>
+          <b>{ciText(ppo.vs_reference?.cost_pct, "%").split(" ")[0]}</b><small>95% CI {ciText(ppo.vs_reference?.cost_pct, "%").split(" ").slice(1).join(" ")}</small></div>}
+        {ppo && <div className="hcard amber"><span>Controller overhead</span>
+          <b>{ppo.controller_ms == null ? "–" : `${ppo.controller_ms.toFixed(2)} ms`}</b>
+          <small>per decision, vs {ppo.llm_s_per_call.toFixed(2)} s per Qwen call</small></div>}
+        {best && <div className="hcard coral"><span>Cheapest manager</span><b>{best.label.split(" (")[0]}</b>
+          <small>cost {ciText(best.vs_reference.cost_pct, "%")}</small></div>}
+      </div>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Memory manager</th><th className="r">Success</th><th>Δ success</th><th>Prompt tokens / episode</th>
+          <th>Cost / episode</th><th>Δ cost</th><th className="r">Cached</th><th className="r">Edits</th>
+          <th className="r">Qwen / call</th><th className="r">Controller</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={`${r.method}-${r.knob}`} className={r.method === data.reference ? "ref" : undefined}>
+          <th scope="row">{r.label}</th>
+          <td className="r num">{pct(r.success)}</td>
+          <td className={`num ci ${ciClass(r.vs_reference?.success_pp, false)}`}>{r.vs_reference ? ciText(r.vs_reference.success_pp, " pp") : "reference"}</td>
+          <td><Bar value={r.tokens} max={maxTokens} label={integer(r.tokens)} /></td>
+          <td><Bar value={r.cost} max={maxCost} label={r.cost.toFixed(4)} /></td>
+          <td className={`num ci ${ciClass(r.vs_reference?.cost_pct)}`}>{r.vs_reference ? ciText(r.vs_reference.cost_pct, "%") : "reference"}</td>
+          <td className="r num">{pct(r.cached_share)}</td>
+          <td className="r num">{r.edits.toFixed(2)}</td>
+          <td className="r num">{r.llm_s_per_call.toFixed(2)} s</td>
+          <td className="r num">{r.controller_ms == null ? "–" : `${r.controller_ms.toFixed(2)} ms`}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </section>
+  );
+}
+
 function download(job) {
   const blob = new Blob([JSON.stringify(job, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -236,14 +300,25 @@ export default function App() {
     if (!job?.id || job.status !== "running") return;
     let disposed = false;
     let timer;
+    let have = job.turns?.length || 0;
     async function poll() {
       try {
-        const data = await api(`/api/episodes/${job.id}`);
+        // Only new turns come back, so each poll stays small as the episode grows.
+        const data = await api(`/api/episodes/${job.id}?since=${have}`);
         if (disposed) return;
-        setJob(data);
+        setJob((prev) => {
+          const turns = [...(prev?.turns || []).slice(0, data.turns_from || 0), ...(data.turns || [])];
+          have = turns.length;
+          return { ...data, turns };
+        });
         if (data.status === "running") timer = setTimeout(poll, 1000);
       } catch (e) {
-        if (!disposed) { setError(e.message); timer = setTimeout(poll, 3000); }
+        if (disposed) return;
+        setError(e.message);
+        // A 404 means the server restarted or dropped the job: stop instead of
+        // leaving Run disabled forever.
+        if (e.status === 404) setJob((prev) => ({ ...prev, status: "error", error: e.message }));
+        else timer = setTimeout(poll, 3000);
       }
     }
     poll();
@@ -352,7 +427,7 @@ export default function App() {
       <main className="page">
       {tab === "overview" && <section className="hero">
         <div className="hero-copy">
-          <h1>Watch an AI agent work, with and without a memory controller.</h1>
+          <h1>Watch an AI agent work, with and without a <mark>memory controller</mark>.</h1>
           <p className="lead">An LLM agent resends its whole history on every step, so each call costs more than
             the last. Noesis adds a small trained controller that decides, before every call, whether to keep,
             shorten or drop old steps. The aim is a lower bill after prompt-cache discounts, with no drop in
@@ -603,6 +678,7 @@ export default function App() {
       </section>}
       </div>}
 
+      {tab === "compare" && <Benchmark />}
       {tab === "compare" && (compareRuns.length ? <Comparison runs={compareRuns} onClear={clearRuns} />
         : <section className="band empty compare-empty">
           <div>

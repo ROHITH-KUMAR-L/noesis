@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 
@@ -62,6 +63,12 @@ def test_compare_pairs_every_method_with_full_history(tmp_path: Path) -> None:
     assert compare_main([str(path), "--out", str(out)]) == 0
     assert out.read_text().startswith("| Method |")
     assert "No `full_history` records" in compare(records[3:])
+    js = tmp_path / "benchmark.json"
+    assert compare_main([str(path), "--json", str(js)]) == 0
+    data = json.loads(js.read_text())
+    by_method = {m["method"]: m for m in data["methods"]}
+    assert "vs_reference" not in by_method["full_history"]
+    assert len(by_method["sliding_window"]["vs_reference"]["cost_pct"]) == 3
 
 
 @pytest.mark.parametrize("mode", ["full_history", "sliding_window", "obs_masking"])

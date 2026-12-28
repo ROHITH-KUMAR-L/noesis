@@ -361,3 +361,90 @@ footer { border-top: 1px solid var(--line); padding-top: var(--s5); font-size: v
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 .compare-empty .primary { margin-top: var(--s3); }
+
+/* Colour layer: teal brand, blue / emerald / amber supports, orange stays for edits. */
+:root {
+  --brand: #0f766e; --brand-ink: #115e59; --brand-soft: #e6f4f2;
+  --blue: #2557d6; --blue-soft: #eaf0fd;
+  --green: #15803d; --green-soft: #e8f5ec;
+  --amber: #b45309; --amber-soft: #fdf3e3;
+  --hl: #fde7b0;
+}
+::selection { background: #cdeee9; }
+button.primary { background: var(--brand); border-color: var(--brand); box-shadow: 0 1px 0 rgb(255 255 255 / .2) inset, 0 6px 16px -8px rgb(15 118 110 / .7); }
+button.primary:hover:not(:disabled) { background: var(--brand-ink); border-color: var(--brand-ink); }
+button.ghost:hover:not(:disabled) { border-color: var(--brand); color: var(--brand-ink); background: var(--brand-soft); }
+.tabs a[aria-current="page"] { color: var(--brand-ink); }
+.tabs a[aria-current="page"]::after { background: var(--brand); }
+.count { background: var(--brand); }
+.logo { background: var(--brand); }
+
+/* Hero gets soft colour washes and a faint dot grid behind it. */
+.hero { position: relative; isolation: isolate; }
+.hero::before {
+  content: ""; position: absolute; z-index: -1; inset: 0 calc(-1 * var(--s5));
+  background:
+    radial-gradient(520px 300px at 8% 10%, rgb(15 118 110 / .10), transparent 70%),
+    radial-gradient(460px 280px at 92% 18%, rgb(217 119 6 / .10), transparent 70%),
+    radial-gradient(420px 260px at 55% 100%, rgb(37 87 214 / .07), transparent 70%),
+    radial-gradient(circle at 1px 1px, rgb(15 23 34 / .07) 1px, transparent 0) 0 0 / 22px 22px;
+  mask-image: radial-gradient(ellipse 75% 90% at 50% 35%, #000 55%, transparent 100%);
+}
+.hero h1 mark { background: linear-gradient(to top, var(--hl) 38%, transparent 38%); color: inherit; padding: 0 .04em; }
+.pipeline li:nth-child(1) .step { background: var(--brand-soft); color: var(--brand-ink); border-color: #a7d8d1; }
+.pipeline li:nth-child(2) .step { background: var(--blue-soft); color: var(--blue); border-color: #bccdf5; }
+.pipeline li:nth-child(3) .step { background: var(--green-soft); color: var(--green); border-color: #b6dcc2; }
+.pipeline li:nth-child(4) .step { background: var(--amber-soft); color: var(--amber); border-color: #efd3a6; }
+.try { background: linear-gradient(160deg, #ffffff 55%, var(--brand-soft)); border-color: #d3e9e5; }
+.try ol li::marker { color: var(--brand); font-weight: 600; }
+.kicker { color: var(--brand); font-weight: 500; }
+
+/* Controller columns become tinted cards. */
+.cols3 > div { padding: var(--s5); border-radius: var(--r2); border: 1px solid var(--line); }
+.cols3 > div:nth-child(1) { background: var(--blue-soft); border-color: #d3def9; }
+.cols3 > div:nth-child(2) { background: var(--brand-soft); border-color: #cfe7e3; }
+.cols3 > div:nth-child(3) { background: var(--amber-soft); border-color: #f3dfbd; }
+.cols3 h3 { display: flex; align-items: center; gap: var(--s2); }
+.cols3 h3::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.cols3 > div:nth-child(1) h3 { color: var(--blue); }
+.cols3 > div:nth-child(2) h3 { color: var(--brand-ink); }
+.cols3 > div:nth-child(3) h3 { color: var(--amber); }
+
+/* Memory managers: a coloured mark per method. */
+.mm li > div { display: grid; grid-template-columns: 10px minmax(0, 1fr); column-gap: var(--s3); }
+.mm li > div::before { content: ""; grid-row: span 2; width: 10px; height: 10px; margin-top: 6px; border-radius: 3px; background: var(--mc, var(--line-2)); }
+.mm li:nth-child(1) { --mc: var(--brand); }
+.mm li:nth-child(2) { --mc: #64748b; }
+.mm li:nth-child(3) { --mc: var(--blue); }
+.mm li:nth-child(4) { --mc: var(--green); }
+.mm li:nth-child(5) { --mc: #6d28d9; }
+.mm li:nth-child(6) { --mc: var(--accent); }
+
+/* Cards and KPIs */
+.prompts, .ghost-table, .console { border-color: #dfe5ea; }
+.kpis dd { color: var(--ink); }
+.kpis div:nth-child(1) dt::before, .kpis div:nth-child(2) dt::before, .kpis div:nth-child(3) dt::before, .kpis div:nth-child(4) dt::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: middle;
+}
+.kpis div:nth-child(1) dt::before { background: var(--brand); }
+.kpis div:nth-child(2) dt::before { background: var(--blue); }
+.kpis div:nth-child(3) dt::before { background: var(--c-read); }
+.kpis div:nth-child(4) dt::before { background: var(--amber); }
+.ghost-chart span { background: linear-gradient(to top, #cfe7e3, #eef7f5); }
+.run.empty { background: linear-gradient(180deg, rgb(255 255 255 / .6), transparent); }
+
+/* Benchmark table and headline cards */
+.bench { border-top: 0; }
+.headline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); margin-bottom: var(--s5); }
+.hcard { display: grid; gap: var(--s1); padding: var(--s4) var(--s5); border-radius: var(--r2); border: 1px solid var(--line); background: var(--surface); }
+.hcard span { font-size: var(--t-xs); color: var(--muted); }
+.hcard b { font: 600 26px/1.15 var(--mono); letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hcard small { font: 400 var(--t-xs) var(--mono); color: var(--ink-2); }
+.hcard.teal { background: var(--brand-soft); border-color: #cfe7e3; } .hcard.teal b { color: var(--brand-ink); }
+.hcard.blue { background: var(--blue-soft); border-color: #d3def9; } .hcard.blue b { color: var(--blue); }
+.hcard.amber { background: var(--amber-soft); border-color: #f3dfbd; } .hcard.amber b { color: var(--amber); }
+.hcard.coral { background: var(--accent-soft); border-color: #f6d3c1; } .hcard.coral b { color: var(--accent); font-family: var(--sans); font-size: 21px; }
+td.ci { font-size: var(--t-xs); white-space: nowrap; }
+td.ci.down { color: var(--ok); } td.ci.up { color: var(--danger); } td.ci.flat { color: var(--muted); }
+tr.ref th, tr.ref td { background: var(--tint); }
+@media (max-width: 1000px) { .headline { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

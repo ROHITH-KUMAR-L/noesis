@@ -95,9 +95,9 @@ def start_episode(request: LiveRequest) -> dict[str, str]:
 
 
 @app.get("/api/episodes/{key}")
-def episode_status(key: str) -> dict[str, Any]:
+def episode_status(key: str, since: int = 0) -> dict[str, Any]:
     try:
-        return jobs.get(key)
+        return jobs.get(key, since)
     except KeyError as exc:
         raise HTTPException(404, "episode not found or expired") from exc
 

@@ -239,3 +239,58 @@ Written before these runs, so the choice cannot follow the results.
   qualifies, keep 0.5.
 - **Reporting set.** Validation tasks 1 to 15, seeds 0, 1, 2, every method, at both budgets. The selected
   threshold is the headline; the other thresholds are reported as well, not hidden.
+
+### 9.1 Results (run 2026-12-28, commit `aa59d24`, all runs in one batch)
+
+**Threshold selection on the tuning set (validation tasks 16 to 30), using the rule above:**
+
+| Budget | Full history success | t = 0.5 | t = 0.3 | t = 0.2 | t = 0.1 | Selected |
+|---|---|---|---|---|---|---|
+| 6,000 | 71.1% | 73.3%, 0 edits | 73.3%, 0 edits | 71.1%, 0 edits | 73.3%, 14.2 edits | **0.3** |
+| 4,000 | 53.3% | 53.3%, 0 edits | 51.1%, 0 edits | 48.9%, 0 edits | 48.9%, 10.9 edits | **0.5** |
+
+The gate only opens at a threshold of 0.1; at 0.2 and above the trained controller still makes no edits.
+
+**Reporting set (validation tasks 1 to 15), 6,000-token budget, against full history run in the same batch:**
+
+| Method | Success | Cost / episode | Δ success (pp) | Δ cost | Edits / episode |
+|---|---|---|---|---|---|
+| No controller | 75.6% | 0.00866 | reference | reference | 0.00 |
+| PPO cache, t = 0.5 | 75.6% | 0.00843 | +0.0 [+0.0, +0.0] | −2.6% [−7.7, +1.6] | 0.00 |
+| **PPO cache, t = 0.3 (selected)** | 80.0% | 0.00827 | +4.4 [+0.0, +11.1] | −4.5% [−10.9, +0.3] | 0.00 |
+| PPO cache, t = 0.2 | 77.8% | 0.00840 | +2.2 [+0.0, +6.7] | −3.0% [−8.1, +1.2] | 0.00 |
+| PPO cache, t = 0.1 | 73.3% | 0.00850 | −2.2 [−6.7, +0.0] | −1.8% [−5.0, +0.5] | 13.80 |
+
+**Reporting set, 4,000-token budget:**
+
+| Method | Success | Cost / episode | Δ success (pp) | Δ cost | Edits / episode | Context overflows |
+|---|---|---|---|---|---|---|
+| No controller | 57.8% | 0.00610 | reference | reference | 0.00 | 19 |
+| **PPO cache, t = 0.5 (selected)** | 62.2% | 0.00606 | +4.4 [+0.0, +11.1] | −0.5% [−3.8, +2.8] | 0.00 | 17 |
+| PPO cache, t = 0.3 | 57.8% | 0.00604 | +0.0 [−6.7, +6.7] | −0.9% [−3.7, +1.6] | 0.00 | 19 |
+| PPO cache, t = 0.2 | 57.8% | 0.00599 | −0.0 [−6.7, +6.7] | −1.7% [−5.3, +2.2] | 0.00 | 19 |
+| PPO cache, t = 0.1 | 57.8% | 0.00616 | +0.0 [+0.0, +0.0] | +1.1% [−0.4, +3.3] | 10.58 | 19 |
+| PPO token, t = 0.5 | 57.8% | 0.00609 | +0.0 [+0.0, +0.0] | −0.1% [−1.9, +2.3] | 0.00 | 19 |
+| CADOC-style rule | 64.4% | 0.00752 | +6.7 [+0.0, +20.0] | **+23.3% [+11.1, +35.1]** | 1.51 | 16 |
+| Observation masking | **82.2%** | 0.01044 | **+24.4 [+6.7, +44.4]** | +71.4% [−1.5, +160.3] | 13.42 | 0 |
+| Threshold compaction | 80.0% | 0.01129 | +22.2 [−0.0, +44.4] | **+85.2% [+32.4, +143.8]** | 1.80 | 0 |
+| Sliding window | 68.9% | 0.01282 | +11.1 [−13.4, +35.6] | **+110.3% [+45.0, +175.2]** | 22.42 | 0 |
+
+**What this shows:**
+
+1. **The selected controllers look slightly better than full history, but this is not a measured win.**
+   At 6,000 tokens the selected threshold gives +4.4 pp success and −4.5% cost, and at 4,000 tokens
+   +4.4 pp and −0.5%. Every interval reaches zero, and both selected controllers made **no edits**, so
+   they send the same prompts as full history. These gaps are run-to-run variation (section 6), not an
+   effect of the controller. They must not be reported as improvements.
+2. **When the gate is forced open (t = 0.1), the learned edits do not help:** success is unchanged or
+   lower and cost is within ±2% of full history.
+3. **A tight budget creates a real success/cost trade-off.** At 4,000 tokens, full history fails 19 of 45
+   episodes by running out of context. Rules that edit rescue many of them: observation masking reaches
+   82.2% success (+24.4 pp, interval excludes zero), threshold compaction 80.0%. They pay for it with
+   71% to 110% higher cost.
+4. **This trade-off is what the controller should learn and currently does not.** The controllers were
+   trained at 6,000 tokens, where editing rarely paid off, so they learned never to edit. Retraining at
+   a 4,000-token budget, where an edit can save an episode, is the experiment that can show whether a
+   learned, cache-aware gate gets the success of the editing rules at a lower cost. It needs several GPU
+   hours and has not been run.

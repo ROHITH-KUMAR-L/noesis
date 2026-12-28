@@ -266,9 +266,9 @@ class PPOMemoryPolicy:
         self.greedy = greedy
         self.edit_threshold = edit_threshold
         self._gen = torch.Generator(device=next(net.parameters()).device).manual_seed(0)
-        # The net is a small MLP run once per turn, often from several episode threads at
-        # once. Torch's default intra-op pool (one thread per core) then oversubscribes the
-        # CPU: measured ~99 ms per decision with 7 evals x 6 workers on 28 cores, ~1 ms alone.
+        # The net is a small MLP run once per turn, often from several episode threads and
+        # processes at once; one intra-op thread avoids oversubscribing the CPU, and a
+        # model this small gains nothing from more.
         if next(net.parameters()).device.type == "cpu":
             torch.set_num_threads(1)
 

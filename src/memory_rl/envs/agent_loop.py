@@ -390,10 +390,15 @@ class AgentEpisode:
         return self
 
     def decide(self, policy: MemoryPolicy, state: ControllerState) -> Decision:
-        """Ask the policy for a decision and time it as controller overhead."""
-        started = time.perf_counter()
+        """Ask the policy for a decision and time it as controller overhead.
+
+        CPU time of this thread, not wall time: evaluation runs several episodes in
+        threads, and wall time there mostly measures waiting for the GIL while other
+        episodes tokenize or parse replies (measured ~1 ms CPU vs 100+ ms wall).
+        """
+        started = time.thread_time()
         decision = policy.decide(state)
-        self.controller_s += time.perf_counter() - started
+        self.controller_s += time.thread_time() - started
         self.controller_decisions += 1
         return decision
 

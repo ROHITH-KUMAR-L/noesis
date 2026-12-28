@@ -16,7 +16,7 @@ from memory_rl.memory import MemoryType, OperationKind
 
 def llmlingua_available() -> bool:
     try:
-        import llmlingua  # noqa: F401
+        import llmlingua  # type: ignore # noqa: F401
     except ImportError:
         return False
     return True
@@ -32,7 +32,7 @@ class LLMLinguaCompressor:
     def compress(self, text: str) -> str | None:
         if self._impl is None:
             try:
-                from llmlingua import PromptCompressor
+                from llmlingua import PromptCompressor # type: ignore
             except ImportError as exc:
                 raise RuntimeError(
                     "LLMLingua baseline needs `uv pip install -e '.[llmlingua]'`"

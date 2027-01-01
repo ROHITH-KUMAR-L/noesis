@@ -22,6 +22,6 @@ def isolated_training_dependencies(request, monkeypatch):
     monkeypatch.setattr(train, "build_env", lambda *a, **kw: ContractEnv())
     monkeypatch.setattr(train, "build_llm", lambda *a, **kw: FixtureLLM())
     monkeypatch.setattr(train, "build_loop_config", lambda *a, **kw: LoopConfig(
-        context_limit_tokens=100_000,
+        **{"context_limit_tokens": 100_000, **kw},
     ))
     monkeypatch.setattr(train, "build_tokenizer", lambda *a, **kw: TestTokenizer())

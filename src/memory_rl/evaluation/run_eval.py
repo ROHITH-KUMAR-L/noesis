@@ -154,9 +154,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     cfg = _load_config(args.config)
     split = args.split or cfg.get("split", "valid")
-    if split == "test" and not (args.allow_paid or cfg.get("confirm_test", False)):
-        if not cfg.get("confirm_test"):
-            print("note: running on the TEST split; this should happen once (plan.md §8)")
+    if split == "test" and args.split != "test":
+        # The test split is touched once (plan.md §8); a config default (even one
+        # with confirm_test) must not select it silently.
+        raise SystemExit("the config selects the TEST split; pass --split test explicitly "
+                         "or --split valid")
+    if split == "test":
+        print("note: running on the TEST split; this should happen once (plan.md §8)")
     env_name = args.env or cfg.get("env", "alfworld")
     llm_name = args.llm or cfg.get("llm", "openai")
     env = build_env(env_name, **cfg.get("env_overrides", {}))

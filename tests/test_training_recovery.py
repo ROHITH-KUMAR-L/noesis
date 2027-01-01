@@ -324,3 +324,72 @@ def test_cuda_sampling_optimizer_and_recovery(tmp_path: Path) -> None:
     assert state["meta"]["device"] == "cuda"
     assert all(tensor.device.type == "cuda" for tensor in state["network"].values())
     assert training.train(replace(cfg, resume=True), PPO, log=lambda *_: None) == best
+
+
+@pytest.mark.parametrize("overrides", [
+    {"context_limit": -1}, {"valid_start": -1}, {"overflow_penalty": -0.5},
+    {"overflow_penalty": float("nan")},
+])
+def test_invalid_budget_or_overflow_penalty_rejected_before_env(
+    overrides: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forbidden(*args: Any, **kwargs: Any) -> Any:
+        pytest.fail("invalid budget config reached environment initialization")
+
+    monkeypatch.setattr(training, "build_env", forbidden)
+    with pytest.raises(ValueError, match=next(iter(overrides))):
+        training.train(replace(config(tmp_path), **overrides), PPO)
+
+
+def test_context_limit_and_overflow_penalty_reach_checkpoint_and_block_resume(
+    tmp_path: Path,
+) -> None:
+    torch.set_num_threads(1)
+    cfg = config(tmp_path, context_limit=3000, overflow_penalty=0.5)
+    best = training.train(cfg, PPO, log=lambda *_: None)
+    _, meta = load_checkpoint(best)
+    assert meta["context_limit_tokens"] == 3000
+    assert meta["loop"]["context_limit_tokens"] == 3000
+    assert meta["overflow_penalty"] == 0.5
+    with pytest.raises(ValueError, match="mismatch"):
+        training.train(replace(cfg, context_limit=3500, resume=True), PPO, log=lambda *_: None)
+    with pytest.raises(ValueError, match="mismatch"):
+        training.train(replace(cfg, overflow_penalty=0.0, resume=True), PPO, log=lambda *_: None)
+
+
+def test_cli_passes_context_limit_and_overflow_penalty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_train(cfg: training.TrainConfig, ppo: PPOConfig, **_: Any) -> Path:
+        seen["cfg"] = cfg
+        return Path("best.pt")
+
+    monkeypatch.setattr(training, "train", fake_train)
+    training.main(["--context-limit", "4000", "--overflow-penalty", "0.5", "--valid-start", "30"])
+    assert seen["cfg"].valid_start == 30
+    assert seen["cfg"].context_limit == 4000
+    assert seen["cfg"].overflow_penalty == 0.5
+
+
+def test_valid_start_selects_a_disjoint_validation_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.fakes import ContractEnv
+
+    env = ContractEnv()
+    seen: list[str] = []
+    original = training.run_episodes
+
+    def spy(factories: Any, task_ids: Any, *args: Any, **kwargs: Any) -> Any:
+        seen.extend(task_ids)
+        return original(factories, task_ids, *args, **kwargs)
+
+    monkeypatch.setattr(training, "build_env", lambda *_: env)
+    monkeypatch.setattr(training, "run_episodes", spy)
+    torch.set_num_threads(1)
+    training.train(config(tmp_path, valid_start=1), PPO, log=lambda *_: None)
+    valid = list(env.task_ids("valid"))
+    assert valid[0] not in seen
+    assert valid[1] in seen

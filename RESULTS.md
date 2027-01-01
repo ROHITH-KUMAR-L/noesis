@@ -308,3 +308,63 @@ The gate only opens at a threshold of 0.1; at 0.2 and above the trained controll
   The plan is in [`NEXT_STEPS.md`](NEXT_STEPS.md).
 - Study records are in `results_from_vm/study/` (not in git): `tune_*` (tasks 16 to 30),
   `rep_c6000_*` and `rep_c4000_*` (tasks 1 to 15), `selected.json`, `cmp_c6000.md`, `cmp_c4000.md`.
+
+### 9.3 Cache-price sensitivity and cost per success at 4,000 tokens (no new runs)
+
+The section 9.1 records (validation tasks 1 to 15, seeds 0, 1, 2) re-billed with
+`memory_rl.evaluation.reprice` at other cache-read prices. Same episodes, so success does not change.
+
+| Method | Success | read ×0.05 | read ×0.1 | read ×0.25 | read ×0.5 | read ×1 |
+|---|---|---|---|---|---|---|
+| No controller | 57.8% | 0.00487 | 0.00610 | 0.00976 | 0.01588 | 0.02810 |
+| PPO cache, t = 0.5 | 62.2% | −0% | −1% | −1% | −1% | −1% |
+| CADOC-style rule | 64.4% | +29% | +23% | +14% | +9% | +5% |
+| Observation masking | 82.2% | +84% | +71% | +53% | +41% | +33% |
+| Threshold compaction | 80.0% | +82% | +85% | +90% | +94% | +96% |
+| Sliding window | 68.9% | +130% | +110% | +81% | +63% | +50% |
+
+Cost per successful episode at the default price (×0.1): no controller 0.0106, PPO cache 0.0097,
+CADOC 0.0117, observation masking 0.0127, threshold compaction 0.0141, sliding window 0.0186.
+
+- The ranking by cost is the same at every price. The extra cost of masking and sliding window shrinks
+  as caching gets less valuable (from +84% at ×0.05 to +33% at ×1), as expected: their edits break the
+  cache, and that matters less when cached tokens are nearly full price.
+- Full history looks cheap partly because 19 of its 45 episodes end early by overflow. Per successful
+  episode, masking costs about 20% more than full history, not 71%.
+- The PPO numbers are those of a controller that made no edits (section 9.1), so its small gap is not
+  an effect of the controller.
+
+## 10. Retraining at a 4,000-token budget (protocol fixed before running)
+
+Written on 2027-01-01, before any training run of this study. The numbers in section 9 were known when
+this was written; the target below is fixed now and will not be changed after seeing results.
+
+- **Code.** `controller/train.py` gained `--context-limit`, `--overflow-penalty` and `--valid-start`.
+  All three enter the run signature, so a resumed run cannot silently change them.
+- **Checkpoint selection set.** Validation tasks 31 to 60 (`--valid-start 30 --valid-tasks 30`). These
+  are disjoint from the tuning set (16 to 30) and the reporting set (1 to 15). **Disclosure:** the
+  controllers in sections 2, 5 and 9 were selected on validation tasks 1 to 30, which overlap the
+  reporting set; those earlier numbers carry that caveat.
+- **Training settings.** Context limit 4,000, overflow penalty 0.5, `lam` 0.3 (from the sweep declared
+  in `configs/ppo_alfworld.yaml`; at `lam` 1.0 the reward ranks never editing above every editing rule
+  at this budget, so the policy would be right to learn not to edit). Everything else as in
+  `configs/ppo_alfworld.yaml`. No Hub upload.
+- **Runs (reduced for compute cost, decided before any run).** Cache variant only, `keep_bias` 1.0
+  (at 3.0 each item starts at about 91% KEEP, so an edit breaks the cache but frees almost nothing),
+  seeds 0, 1, 2, 20 updates each, run in parallel. No pilot. The checkpoint is `best.pt` (best objective
+  on the selection set). The token variant is not retrained; this is a stated limitation, and the
+  cache-vs-token comparison at 4,000 tokens is not claimed.
+- **Gate threshold.** Chosen per variant on the tuning set with the rule of section 9.
+- **Reporting.** Validation tasks 1 to 15, seeds 0, 1, 2, 4,000 tokens (6,000 as a check), every method
+  in one batch, paired bootstrap intervals against each method.
+- **Target (the cache-aware controller).**
+  1. Success above full history, with the interval excluding zero.
+  2. Cost below observation masking and threshold compaction, each interval excluding zero.
+  3. Secondary: cost per successful episode; CADOC is reported as a trade-off comparison.
+  If the target is not met, the result is reported as it is, including a negative result.
+- **Test-split incident (2027-01-01).** A planned sanity check of full history and observation masking
+  at 4,000 tokens ran by mistake on the **test split** (`valid_unseen`, test tasks 16 to 30, 90
+  episodes), because `configs/evaluation.yaml` defaults to it. The records were moved unread to
+  `results_from_vm/QUARANTINE_test_split_2027-01-01/` and are not used for any decision. `lam` 0.3 was
+  chosen from the section 9 numbers, not from these runs. `run_eval` now refuses the test split unless
+  `--split test` is passed explicitly.

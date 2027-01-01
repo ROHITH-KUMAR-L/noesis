@@ -69,7 +69,7 @@ Run every method together in one batch at 4,000 tokens (and at 6,000 as a check)
 latency are comparable:
 
 ```bash
-python -m memory_rl.evaluation.run_eval --method <m> --context-limit 4000 --tasks 15 --seeds 0 1 2 ...
+python -m memory_rl.evaluation.run_eval --split valid --method <m> --context-limit 4000 --tasks 15 --seeds 0 1 2 ...
 python -m memory_rl.evaluation.compare results/rep_c4000_*/records.jsonl --out cmp_c4000.md
 ```
 

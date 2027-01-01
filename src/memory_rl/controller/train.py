@@ -69,11 +69,18 @@ class TrainConfig:
     updates: int = 150
     validate_every: int = 10
     valid_tasks: int = 30
+    #: Offset into the validation split for checkpoint selection; keeps the
+    #: selection sample disjoint from the evaluation's reporting tasks.
+    valid_start: int = 0
     calibration_tasks: int = CALIBRATION_TASKS
     tokenizer: str = "hf:Qwen/Qwen2.5-14B-Instruct-AWQ"
     out: str = "checkpoints"
     keep_bias: float = 3.0
     no_edit_bias: float = 1.0
+    #: Per-call context budget in tokens; 0 keeps the env config's value.
+    context_limit: int = 0
+    #: Extra terminal penalty when an episode ends in context overflow.
+    overflow_penalty: float = 0.0
     tag: str = ""
     #: Consecutive validations without objective improvement before stopping.
     #: Zero disables early stopping; the run always executes every update.
@@ -161,6 +168,12 @@ def train(
             raise ValueError(f"{field} must be representable as finite float32")
     if config.lam < 0:
         raise ValueError("lam must be nonnegative")
+    if type(config.valid_start) is not int or config.valid_start < 0:
+        raise ValueError("valid_start must be a nonnegative integer")
+    if type(config.context_limit) is not int or config.context_limit < 0:
+        raise ValueError("context_limit must be a nonnegative integer")
+    if not (math.isfinite(config.overflow_penalty) and config.overflow_penalty >= 0):
+        raise ValueError("overflow_penalty must be finite and nonnegative")
     if config.variant not in ("cache", "token"):
         raise ValueError("variant must be cache or token")
     if config.device not in ("cpu", "cuda", "auto"):
@@ -207,7 +220,10 @@ def _train(
     generator = torch.Generator(device=device).manual_seed(config.seed)
 
     env = build_env(config.env)
-    loop = build_loop_config(config.env)
+    loop = build_loop_config(
+        config.env,
+        **({"context_limit_tokens": config.context_limit} if config.context_limit else {}),
+    )
     if 1 + 2 * env.max_steps > MAX_ITEMS:
         raise ValueError(
             f"max_steps={env.max_steps} can require {1 + 2 * env.max_steps} items; "
@@ -231,7 +247,9 @@ def _train(
     envs = [env] + [build_env(config.env) for _ in range(workers - 1)]
 
     train_ids = list(env.task_ids("train"))
-    valid_ids = list(env.task_ids("valid"))[: config.valid_tasks]
+    valid_ids = list(env.task_ids("valid"))[
+        config.valid_start : config.valid_start + config.valid_tasks
+    ]
     if not train_ids or not valid_ids:
         raise ValueError("training and validation task lists must be nonempty")
 
@@ -289,7 +307,9 @@ def _train(
         ]))
         if not (math.isfinite(z) and z > 0):
             raise ValueError(f"calibration produced non-positive Z={z!r}")
-    reward = RewardConfig(config.variant, z=z, lam=config.lam)
+    reward = RewardConfig(
+        config.variant, z=z, lam=config.lam, overflow_penalty=config.overflow_penalty
+    )
 
     def make_cenv(worker_env: Any) -> ControllerEnv:
         def make_episode(task_id: str, seed: int) -> AgentEpisode:
@@ -307,6 +327,8 @@ def _train(
         "variant": config.variant,
         "lam": config.lam,
         "z": z,
+        "context_limit_tokens": loop.context_limit_tokens,
+        "overflow_penalty": config.overflow_penalty,
         "profile": config.profile,
         "profile_config": profile.to_dict(),
         "seed": config.seed,
@@ -470,6 +492,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--profile")
     parser.add_argument("--calibration-tasks", dest="calibration_tasks", type=int)
     parser.add_argument("--valid-tasks", dest="valid_tasks", type=int)
+    parser.add_argument("--valid-start", dest="valid_start", type=int)
     parser.add_argument("--validate-every", dest="validate_every", type=int)
     parser.add_argument(
         "--patience", type=int,
@@ -480,6 +503,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out")
     parser.add_argument("--keep-bias", dest="keep_bias", type=float)
     parser.add_argument("--no-edit-bias", dest="no_edit_bias", type=float)
+    parser.add_argument(
+        "--context-limit", dest="context_limit", type=int,
+        help="per-call context budget in tokens (default: env config)",
+    )
+    parser.add_argument(
+        "--overflow-penalty", dest="overflow_penalty", type=float,
+        help="terminal penalty for context overflow (default 0)",
+    )
     parser.add_argument("--tag")
     parser.add_argument("--resume", action="store_true", default=None)
     parser.add_argument("--device", choices=["cpu", "cuda", "auto"])
@@ -497,9 +528,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     train_cfg = {k: v for k, v in cfg.items() if k in TrainConfig.__dataclass_fields__}
     cli_overrides = (
         "env", "llm", "variant", "lam", "seed", "updates", "profile",
-        "calibration_tasks", "valid_tasks", "validate_every", "patience", "tokenizer",
-        "workers", "out", "keep_bias", "no_edit_bias", "tag", "hf_repo", "hf_private", "resume",
-        "device",
+        "calibration_tasks", "valid_tasks", "valid_start", "validate_every", "patience",
+        "tokenizer",
+        "workers", "out", "keep_bias", "no_edit_bias", "context_limit", "overflow_penalty",
+        "tag", "hf_repo", "hf_private", "resume", "device",
     )  # fmt: skip
     for key in cli_overrides:
         value = getattr(args, key)

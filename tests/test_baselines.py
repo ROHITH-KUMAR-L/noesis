@@ -269,3 +269,16 @@ def test_break_even_horizon_frac_and_empirical_estimate() -> None:
 def test_build_baseline_break_even_tuple_knob() -> None:
     rule = build_baseline("break_even", [2500, 1.0, 0.25])
     assert (rule.t, rule.margin, rule.horizon_frac) == (2500, 1.0, 0.25)  # type: ignore[attr-defined]
+
+
+def test_config_default_test_split_requires_explicit_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from memory_rl.evaluation import run_eval
+
+    def forbidden(*args: object, **kwargs: object) -> object:
+        pytest.fail("test split reached environment creation without --split test")
+
+    monkeypatch.setattr(run_eval, "build_env", forbidden)
+    with pytest.raises(SystemExit, match="--split test"):
+        run_eval.main(["--config", "configs/evaluation.yaml", "--method", "full_history"])

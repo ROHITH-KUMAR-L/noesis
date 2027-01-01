@@ -351,7 +351,12 @@ this was written; the target below is fixed now and will not be changed after se
   `configs/ppo_alfworld.yaml`. No Hub upload.
 - **Runs (reduced for compute cost, decided before any run).** Cache variant only, `keep_bias` 1.0
   (at 3.0 each item starts at about 91% KEEP, so an edit breaks the cache but frees almost nothing),
-  seeds 0, 1, 2, 20 updates each, run in parallel. No pilot. The checkpoint is `best.pt` (best objective
+  seeds 0, 1, 2, run in parallel. No pilot.
+- **Amendment (2027-01-02, before any main run).** A 5-update pipeline test (seed 9, selection tasks
+  31 to 40, not used for any result) showed the policy edits when sampling (about 4 edits per episode)
+  but makes 0 edits when greedy, because `no_edit_bias` 1.0 starts the gate at about 27% edit. Updates
+  also took about 75 s, not the assumed 5.5 min. The main runs therefore use `no_edit_bias` 0.0 (gate
+  starts at 50%) and 40 updates. Nothing else changes. The checkpoint is `best.pt` (best objective
   on the selection set). The token variant is not retrained; this is a stated limitation, and the
   cache-vs-token comparison at 4,000 tokens is not claimed.
 - **Gate threshold.** Chosen per variant on the tuning set with the rule of section 9.

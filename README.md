@@ -142,8 +142,10 @@ intervals over tasks.
   **+48.3 points** [+38.3, +58.8].
 - **Clear wins over several baselines.** On the combined success–cost objective, the learned controller
   is reliably better than full history, the CADOC-style rule, observation masking and sliding window.
-- **Many small edits lose under caching.** Masking and sliding window edit 32 to 42 times per episode,
-  and each edit re-bills the rest of the prompt.
+- **Frequent editing costs more per solved task.** Masking and sliding window edit 32 to 42 times per
+  episode, solve fewer tasks and run longer episodes (34 to 44 turns against 30 for the learned
+  controller), so each solved task costs 0.043 to 0.098 against 0.025 to 0.028 for the compaction
+  methods. Cached share is similar (85 to 87%) across these methods.
 - **Learned timing ties tuned rules.** On success and on the objective, the controller matches threshold
   compaction, the break-even rule and the tuned fixed trigger; none of those differences excludes zero.
   Threshold compaction is measurably cheaper, by 6.7% [1.1, 12.4]. Compacting only at the limit had

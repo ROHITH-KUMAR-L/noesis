@@ -142,6 +142,50 @@ def compare(records: Sequence[Mapping[str, Any]], reference: str = "full_history
     return "\n".join(lines)
 
 
+def objective(record: Mapping[str, Any], *, z: float, lam: float, penalty: float) -> float:
+    """Per-episode training objective: success − lam · cost / z − penalty · overflow."""
+    overflow = str(record.get("terminal_reason")) == "context_overflow"
+    return float(record["success"]) - lam * float(record["total_cost"]) / z - penalty * overflow
+
+
+def objective_table(
+    records: Sequence[Mapping[str, Any]], reference: str, *,
+    z: float, lam: float = 0.3, penalty: float = 0.5,
+) -> str:
+    """Objective per method and its paired difference to ``reference`` (must be one group)."""
+    if not (math.isfinite(z) and z > 0):
+        raise ValueError("objective z must be finite and positive")
+    scored = [{**r, "objective": objective(r, z=z, lam=lam, penalty=penalty)} for r in records]
+    groups = _group(scored)
+    ref_groups = [key for key in groups if key[GROUP_KEYS.index("method")] == reference]
+    if len(ref_groups) != 1:
+        raise ValueError(f"reference {reference!r} must match exactly one method/knob group")
+    ref = groups[ref_groups[0]]
+    lines = [
+        f"Objective = success − {lam:g} · cost / {z:g} − {penalty:g} · overflow. Difference "
+        f"vs {LABELS.get(reference, reference)}, paired by task (mean [95% bootstrap CI]):",
+        "",
+        "| Method | Objective | Difference | Cost / success | Edits (forced) / episode |",
+        "|---|---|---|---|---|",
+    ]
+    for row in aggregate(scored):
+        recs = groups[tuple(row[k] for k in GROUP_KEYS)]
+        wins = sum(bool(r["success"]) for r in recs)
+        per_success = sum(float(r["total_cost"]) for r in recs) / wins if wins else math.nan
+        diff = (
+            "—" if recs is ref else
+            _delta(paired_difference_ci(_per_task(recs, "objective"), _per_task(ref, "objective")),
+                   digits=3)
+        )
+        edits = float(np.mean([r["edits"] for r in recs]))
+        forced = float(np.mean([r.get("forced_edits", 0) for r in recs]))
+        lines.append(
+            f"| {_label(row)} | {np.mean([r['objective'] for r in recs]):.3f} | {diff} "
+            f"| {per_success:.4f} | {edits:.2f} ({forced:.2f}) |"
+        )
+    return "\n".join(lines)
+
+
 def summary(
     records: Sequence[Mapping[str, Any]], reference: str = "full_history"
 ) -> dict[str, Any]:
@@ -188,9 +232,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--reference", default="full_history")
     parser.add_argument("--out", help="also write the Markdown table here")
     parser.add_argument("--json", help="also write the comparison as JSON here")
+    parser.add_argument(
+        "--objective-z", dest="objective_z", type=float,
+        help="also tabulate the training objective with this cost normaliser Z",
+    )
+    parser.add_argument("--objective-lam", dest="objective_lam", type=float, default=0.3)
+    parser.add_argument("--objective-penalty", dest="objective_penalty", type=float, default=0.5)
     args = parser.parse_args(argv)
     records = load(args.records)
     text = compare(records, args.reference)
+    if args.objective_z is not None:
+        text += "\n\n" + objective_table(
+            records, args.reference, z=args.objective_z, lam=args.objective_lam,
+            penalty=args.objective_penalty,
+        )
     print(text)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")

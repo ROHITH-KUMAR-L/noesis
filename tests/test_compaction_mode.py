@@ -230,3 +230,26 @@ def test_gate_checkpoint_and_timed_rule_run_through_run_eval_and_compare(
         str(ppo_out / "records.jsonl"), str(timed_out / "records.jsonl"),
         "--reference", "ppo_cache_gate",
     ]) == 0
+
+
+def test_objective_table_pairs_by_task_and_counts_forced_edits() -> None:
+    from memory_rl.evaluation.compare import objective, objective_table
+
+    def rec(method: str, task: str, success: bool, cost: float, forced: int = 0) -> dict:
+        return {
+            "method": method, "knob": "-", "variant": "-", "env": "e", "split": "valid",
+            "pricing_profile": "p", "task_id": task, "seed": 0, "success": success,
+            "total_cost": cost, "terminal_reason": "success" if success else "context_overflow",
+            "edits": 1 + forced, "forced_edits": forced, "prompt_tokens_total": 100,
+            "cached_tokens_total": 50, "llm_calls": 2, "latency_s": 1.0, "tokens_removed": 0,
+            "controller_decisions": 2, "controller_latency_s": 0.0,
+        }  # fmt: skip
+
+    assert objective(rec("a", "t", False, 0.01), z=0.01, lam=0.3, penalty=0.5) == pytest.approx(-0.8)
+    records = [rec("ref", f"t{i}", i % 2 == 0, 0.01) for i in range(6)]
+    records += [rec("new", f"t{i}", True, 0.01, forced=1) for i in range(6)]
+    table = objective_table(records, "ref", z=0.01)
+    new_row = next(line for line in table.splitlines() if line.startswith("| new"))
+    assert "+0.650" in new_row and "(1.00)" in new_row
+    with pytest.raises(ValueError, match="exactly one"):
+        objective_table(records, "missing", z=0.01)

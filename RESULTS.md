@@ -456,8 +456,8 @@ will not be changed after seeing results.
 large edits per episode. The per-item PPO controller made about 20 small ones, or none at all.
 On the section 10 threshold-compaction records (tasks 1 to 15), choosing the trigger per task
 from two seeds and scoring it on the third gave 91.1% success at 0.00793 per episode. The best
-single trigger gave 84.4% at 0.00879. This check knows the task identity, so it is an upper
-bound on what timing can gain.
+single trigger gave 84.4% at 0.00879. This check knows the task identity, so it is only a rough
+guide to what timing can gain.
 
 - **Method (code: `controller/compaction.py`, `controller/warm_start.py`).**
   - The controller decides only *when* to edit. An EDIT applies one fixed compaction:
@@ -484,8 +484,11 @@ bound on what timing can gain.
   - The knob with the highest mean objective (success − 0.3 × cost / Z − 0.5 × overflow,
     Z = 0.00588325 from section 10) is chosen for every method.
   - The chosen fixed trigger and target also set PPO's operator target and warm-start trigger.
-- **Go/no-go.** Stop before training if the cross-seed per-task choice of trigger does not beat
-  the best single trigger by more than 0.02 objective on tasks 1 to 30.
+- **Go/no-go.** At the selected target (PPO's fixed operator), stop before training if the
+  cross-seed per-task choice among the three triggers does not beat the best single trigger by
+  more than 0.02 objective on tasks 1 to 30. After the warm start, stop if the cloned gate agrees
+  with the rule on fewer than 90% of editable turns, or if the update-0 selection objective is
+  clearly below the rule's, and fix the warm start first.
 - **Training.**
   - Cache reward with `lam` 0.3, overflow penalty 0.5, context limit 4,000.
   - 30 updates with validation every 5, learning rate 1e-4.
@@ -502,9 +505,14 @@ bound on what timing can gain.
   - Per-seed results and the selected update are reported.
 - **Primary targets.**
   1. Success above full history, with the interval excluding zero.
-  2. Cost below fixed-trigger compaction at its tuned knob, with the interval excluding zero,
-     and success no more than 3 points below it (point estimate).
+  2. Objective (success − 0.3 × cost / Z − 0.5 × overflow, the quantity PPO is trained on)
+     above fixed-trigger compaction at its tuned knob, paired by task, with the interval
+     excluding zero. This replaces a cost-only target before any run: with about ±13% cost
+     intervals on 80 tasks, a roughly 10% cost gain could be real and still miss. The claim it
+     supports is "a better success–cost trade-off than the tuned fixed trigger", not "cheaper".
 - **Secondary.**
+  - Cost and success against fixed-trigger compaction, reported separately.
+  - Forced (safeguard) edits reported apart from gate-chosen edits for PPO and the rule.
   - Cost per success and objective against every method.
   - Cost and success against threshold compaction, masking, CADOC and break-even.
   - If a target is missed, the result is reported as it is.

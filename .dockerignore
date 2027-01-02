@@ -11,7 +11,7 @@ myenv
 
 # Not needed inside the image.
 AGENTS.md
-plan.md
+docs
 data
 results
 checkpoints

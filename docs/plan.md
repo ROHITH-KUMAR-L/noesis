@@ -20,7 +20,7 @@ When a requirement is underspecified, use the defaults here. Ask the user only w
 
 The first version of this plan (commit `67386a3`) targeted a DQN controller on synthetic QA under a token budget, with LoCoMo transfer. The project was re-scoped to the current problem: PPO, ALFWorld/WebShop agents on a frozen LLM, and a cache-adjusted cost objective, with the token budget kept as a constrained-RL extension. Phase 0 and Phase 1 code (memory engine, tokenizer, serializer) carries over unchanged.
 
-2026-11-22: novelty claims narrowed after a literature check (`docs/novelty_check.md`, `docs/gaps_and_novelty.md`). Planned contributions N1–N4 added (N1, a price-adaptive policy, is the headline; N2 gate analysis vs CADOC; N3 break-even commit baseline; N4 cache-model robustness), plus a break-even baseline, randomised-pricing training, and new H5/H6 criteria. Phase status markers updated: Phases 0–2 and 4 pass; Phases 3, 5 and 6 pass only their toy-env parts. No test-split, ALFWorld or real-LLM result exists.
+2026-11-22: novelty claims narrowed after a literature check (notes in git history). Planned contributions N1–N4 added (N1, a price-adaptive policy, is the headline; N2 gate analysis vs CADOC; N3 break-even commit baseline; N4 cache-model robustness), plus a break-even baseline, randomised-pricing training, and new H5/H6 criteria. Phase status markers updated: Phases 0–2 and 4 pass; Phases 3, 5 and 6 pass only their toy-env parts. No test-split, ALFWorld or real-LLM result exists.
 
 ## 2. Project definition
 

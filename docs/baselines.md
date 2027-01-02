@@ -75,7 +75,7 @@ Prices are ratios to the base input price taken from the profile multipliers exp
 Relation to Self-GC (arXiv:2607.00692v1): its commit rule is stated as
 `CommitBenefit ~ N_future (C - C') - L_cache_break - L_GC` with an operating threshold of 0.3
 that the authors call "an operating policy rather than a universal constant"; `L_cache_break`
-is not defined in the paper (per `docs/gaps_and_novelty.md`). This baseline is a
+is not defined in the paper. This baseline is a
 re-implementation in spirit, not the paper's code: no planner LLM, no fold/recover cards, no
 `L_GC` term; `L_cache_break` is our explicit write-vs-read re-billing of the surviving
 suffix, and the `margin` plays the role of the threshold. Only the abstract rule is borrowed;

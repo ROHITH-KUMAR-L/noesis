@@ -1,14 +1,15 @@
 # CLAUDE.md
 
 Guidance for Claude (and other AI coding agents) working in this repo. Read this first, then
-[`prd.md`](prd.md) (what and why) and [`plan.md`](plan.md) (implementation contract: invariants,
+[`docs/prd.md`](docs/prd.md) (what and why) and [`docs/plan.md`](docs/plan.md) (implementation contract: invariants,
 interfaces, per-phase tests and exit gates). If this file and those disagree on **scope or
 claims**, this file is newer; flag the conflict instead of silently picking one.
 
 Current scope: **ALFWorld only**, using the trained PPO controllers and real frozen
-Qwen inference. The completed single-seed sweep is preliminary; selected checkpoints
-recorded 73.3% validation success with zero edits. No final test claim is supported.
-See README.md and docs/live-alfworld-plan.md for the live application and its contract.
+Qwen inference. Measured results are in RESULTS.md: at a 4,000-token budget the gate-only
+PPO controller (section 11) beats full history by +48 pp and ties tuned compaction rules on
+validation tasks 61–140. Validation tasks 1–140 are all used; no test-split claim is supported.
+See README.md for the live application and RESULTS.md for every measured result.
 
 ## Project
 
@@ -52,8 +53,7 @@ respecting a given cost or context budget.
 
 ### Novelty (claim exactly this, no stronger)
 
-Narrowed after the 2026-11-22 literature check ([`docs/novelty_check.md`](docs/novelty_check.md),
-[`docs/gaps_and_novelty.md`](docs/gaps_and_novelty.md)).
+Narrowed after the 2026-11-22 literature check (notes in git history before 2027-01-02).
 
 - **To our knowledge, the first memory controller for LLM agents trained with RL on a
   cache-adjusted cost objective** (task success minus billed input cost after prefix-cache

@@ -319,7 +319,7 @@ Phases 2 and 3 run in parallel (B and A), followed by 4 and 5 (C and B), then 6 
 
 ## 15. Novelty (claim exactly this, no stronger)
 
-Narrowed after the 2026-11-22 literature check (`docs/novelty_check.md`, `docs/gaps_and_novelty.md`). `CLAUDE.md` is authoritative.
+Narrowed after the 2026-11-22 literature check (notes in git history). `CLAUDE.md` is authoritative.
 
 - **To our knowledge, the first memory controller for LLM agents trained with RL on a cache-adjusted cost objective** (task success minus billed input cost after prefix-cache discounts), as a lightweight policy over a **frozen** LLM. Prior cache-aware context managers (CADOC, CAPC, TokenPilot, Self-GC, AKV) use analytical rules, schedules or LLM planners; prior learned ones (TRACER, LRE, MemAct, AutoCompact, ContextBudget) optimise success with token, context-length or storage penalties, and most fine-tune the agent.
 - **A learned, cache-priced edit gate.** Learned edit timing exists (AutoCompact, ContextBudget) but is trained without cache cost; cache-aware timing exists (CADOC, Self-GC) but is not learned. The combination is the claim. "Rare, large compactions that keep the cached prefix stable" is hypothesis H3 until the no-gate ablation and edit-timing comparison vs CADOC show it.
@@ -332,7 +332,7 @@ Never write "the first" without "to our knowledge". Every claim carries the cave
 
 ## 16. Key prior art
 
-The full table (IDs, relevance, "unverified" markers) is in `CLAUDE.md`; supporting evidence is in `docs/novelty_check.md` and `docs/gaps_and_novelty.md`. Summary:
+The full table (IDs, relevance, "unverified" markers) is in `CLAUDE.md`; supporting notes are in git history. Summary:
 
 | Work | ID | Relevance |
 |---|---|---|

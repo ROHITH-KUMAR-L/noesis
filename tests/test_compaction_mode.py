@@ -245,11 +245,12 @@ def test_objective_table_pairs_by_task_and_counts_forced_edits() -> None:
             "controller_decisions": 2, "controller_latency_s": 0.0,
         }  # fmt: skip
 
-    assert objective(rec("a", "t", False, 0.01), z=0.01, lam=0.3, penalty=0.5) == pytest.approx(-0.8)
+    failed = rec("a", "t", False, 0.01)
+    assert objective(failed, z=0.01, lam=0.3, penalty=0.5) == pytest.approx(-0.8)
     records = [rec("ref", f"t{i}", i % 2 == 0, 0.01) for i in range(6)]
     records += [rec("new", f"t{i}", True, 0.01, forced=1) for i in range(6)]
     table = objective_table(records, "ref", z=0.01)
     new_row = next(line for line in table.splitlines() if line.startswith("| new"))
-    assert "+0.650" in new_row and "(1.00)" in new_row
+    assert "+0.750" in new_row and "(1.00)" in new_row  # 0.7 − mean(0.7, −0.8)
     with pytest.raises(ValueError, match="exactly one"):
         objective_table(records, "missing", z=0.01)

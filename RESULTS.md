@@ -201,7 +201,7 @@ Not yet supported:
 
 ## 8. What would strengthen these results
 
-These need GPU time and the team's approval (items 1 and 3 were later run as sections 10 and 11):
+These need GPU time and the team's approval (items 1, 2 and 4 were later covered in sections 10 and 11; item 3 has not been run):
 1. A tighter context budget (for example 4,000 tokens), so that full history overflows more often and an
    edit has a real benefit to learn.
 2. A lower gate threshold or a no-edit bias sweep at evaluation, to see whether the trained gate's timing

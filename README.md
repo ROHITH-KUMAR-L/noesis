@@ -130,23 +130,26 @@ intervals over tasks.
 | No memory management (full history) | 16.7% | 0.0377 | 200 / 240 | 0.0 |
 | CADOC-style rule | 18.3% | 0.0492 | 196 / 240 | 2.6 |
 | Sliding window | 17.5% | 0.0980 | 0 | 42.4 |
-| Observation masking | 46.2% | 0.0427 | 0 | 31.9 |
+| Observation masking | 46.2% | 0.0427 | 6 / 240 | 31.9 |
 | Threshold compaction | 64.6% | 0.0263 | 0 | 7.7 |
 | Break-even rule | 63.7% | 0.0271 | 0 | 7.7 |
 | Compaction operator, tuned fixed trigger | 63.7% | 0.0280 | 0 | 5.8 |
 | Compaction operator, trigger at the context limit | **71.7%** | **0.0248** | 0 | 3.1 |
 | **Noesis PPO, learned compaction timing** | 65.0% | 0.0280 | 0 | 6.0 |
 
-- **Large gain over full history.** One cache-aware compaction before overflow raises success from
-  16.7% to 65–72% and removes every context overflow. The learned controller beats full history by
+- **Large gain over full history.** A few large, cache-aware compactions per episode (3 to 8) raise
+  success from 16.7% to 64–72% and remove every context overflow. The learned controller beats full history by
   **+48.3 points** [+38.3, +58.8].
 - **Clear wins over several baselines.** On the combined success–cost objective, the learned controller
   is reliably better than full history, the CADOC-style rule, observation masking and sliding window.
 - **Many small edits lose under caching.** Masking and sliding window edit 32 to 42 times per episode,
   and each edit re-bills the rest of the prompt.
-- **Learned timing ties tuned rules.** The controller matches threshold compaction, the break-even rule
-  and the tuned fixed trigger; none of the differences excludes zero. Compacting only at the limit had
+- **Learned timing ties tuned rules.** On success and on the objective, the controller matches threshold
+  compaction, the break-even rule and the tuned fixed trigger; none of those differences excludes zero.
+  Threshold compaction is measurably cheaper, by 6.7% [1.1, 12.4]. Compacting only at the limit had
   the best point estimates, but it was not the configuration selected on the tuning tasks.
+- **Checkpoint selection.** Validation picked updates 5, 15 and 0 for seeds 0, 1 and 2. For seed 2 that is
+  the behaviour-cloned warm start, before any PPO update; later updates lowered the validation objective.
 - **Earlier design.** A per-item controller that chose an action for every step learned to stop editing
   altogether (RESULTS.md section 10). That result motivated the compaction mode.
 

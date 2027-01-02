@@ -39,60 +39,53 @@ the cache, and it is evaluated on billed cost after caching alongside task succe
 ## System architecture
 
 ```mermaid
-flowchart TB
-    subgraph Agent["Agent loop · envs/"]
-        ENV["ALFWorld environment<br/>(text household tasks)"]
-        LOOP["Agent loop<br/>one model call per turn"]
+flowchart BT
+    subgraph ON["ONLINE · one agent turn"]
+        direction BT
+        ENV["<b>ALFWorld</b><br/>text household tasks<br/>50-step limit"]
+        LOOP["<b>Agent loop</b><br/>one LLM call per turn"]
+        STORE["<b>Memory store</b><br/>instruction, actions,<br/>observations"]
+        subgraph CTRL["Memory controller · ≈121k parameters"]
+            direction LR
+            FEAT["<b>Features</b><br/>12 per item · 11 per call"]
+            GATE["<b>PPO gate</b><br/>EDIT / NO_EDIT<br/>before each call"]
+            COMP["<b>Compaction</b><br/>frees ≥ 1,000 tokens<br/>+ overflow safeguard"]
+            FEAT --> GATE --> COMP
+        end
+        LLM["<b>Frozen LLM</b><br/>Qwen2.5-14B-Instruct AWQ<br/>on vLLM · never trained"]
+        SIM["<b>Prefix-cache simulator</b><br/>cache reads · writes<br/>versioned pricing profile"]
         ENV -- observation --> LOOP
         LOOP -- action --> ENV
+        LOOP -- append --> STORE
+        STORE -- state --> CTRL
+        CTRL -- edit plan --> STORE
+        STORE -- prompt --> LLM
+        LLM -- reply --> LOOP
+        STORE -- prompt --> SIM
     end
 
-    subgraph Memory["Memory · memory/"]
-        STORE["Memory store<br/>instruction, actions, observations"]
-        OPS["KEEP / COMPRESS / PRUNE<br/>with validity masks"]
-        STORE --- OPS
+    subgraph OFF["OFFLINE · learning and evaluation"]
+        direction LR
+        REC["<b>Episode records</b><br/>success, end reason,<br/>tokens, billed cost"]
+        REW["<b>Reward</b><br/>success − λ·cost/Z − β·overflow"]
+        BC["<b>Warm start</b><br/>behaviour cloning of<br/>a fixed-trigger rule"]
+        PPO["<b>PPO training</b><br/>30 updates × 24 episodes<br/>best checkpoint on validation"]
+        EVAL["<b>Evaluation</b><br/>run_eval · compare · reprice"]
+        WEB["<b>Web interface</b><br/>FastAPI + React"]
+        REC --> REW --> BC --> PPO
+        REC --> EVAL --> WEB
     end
 
-    subgraph Controller["Memory controller · controller/"]
-        FEAT["Feature builder<br/>item + context features"]
-        NET["PPO network<br/>gate head · item head · value head"]
-        OPER["Compaction operator<br/>one large edit, ≥ 1,000 tokens freed"]
-        SAFE["Overflow safeguard<br/>compact before the limit"]
-        FEAT --> NET --> OPER
-        SAFE --> OPER
-    end
+    ON == "success + billed cost" ==> OFF
+    OFF -. "trained gate weights" .-> ON
 
-    subgraph Serving["Frozen LLM"]
-        LLM["Qwen2.5-14B-Instruct-AWQ<br/>served by vLLM"]
-    end
-
-    subgraph Cost["Cost model · cost/"]
-        SIM["Prefix-cache simulator"]
-        PRICE["Versioned pricing profiles<br/>configs/pricing/"]
-        PRICE --> SIM
-    end
-
-    subgraph Learning["Training and evaluation"]
-        REW["Reward<br/>success − λ·cost/Z − overflow penalty"]
-        PPO["PPO + behaviour-cloning warm start"]
-        EVAL["run_eval · compare · reprice<br/>paired bootstrap intervals"]
-    end
-
-    WEB["Web interface<br/>FastAPI + React"]
-
-    LOOP -- history --> STORE
-    STORE -- state --> FEAT
-    OPER -- edit plan --> OPS
-    STORE -- prompt --> LLM
-    LLM -- reply --> LOOP
-    STORE -- prompt --> SIM
-    SIM -- billed cost --> REW
-    ENV -- task success --> REW
-    REW --> PPO
-    PPO -. updates .-> NET
-    SIM --> EVAL
-    EVAL --> WEB
-    NET --> WEB
+    classDef learned fill:#fff3e6,stroke:#c2410c,stroke-width:2px,color:#7c2d12
+    classDef frozen fill:#eef1f6,stroke:#475569,stroke-width:2px
+    classDef cost fill:#e9f8f5,stroke:#0f766e,stroke-width:2px,color:#134e4a
+    class GATE,PPO learned
+    class LLM frozen
+    class SIM cost
+    style CTRL fill:#fffaf5,stroke:#c2410c,stroke-width:1.5px
 ```
 
 ## Method

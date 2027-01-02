@@ -22,6 +22,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from memory_rl.baselines.rules import CompactionMode
 from memory_rl.controller.features import (
     ACTIONS,
     GLOBAL_FEATURES,
@@ -29,7 +30,6 @@ from memory_rl.controller.features import (
     MAX_ITEMS,
     SCHEMA_VERSION,
     Observation,
-    build_observation,
 )
 from memory_rl.controller.persistence import save_torch
 from memory_rl.envs.policy_api import ControllerState, Decision
@@ -257,11 +257,13 @@ class PPOMemoryPolicy:
 
     def __init__(
         self, net: ControllerNet, *, name: str = "ppo", greedy: bool = True,
-        edit_threshold: float = 0.5,
+        edit_threshold: float = 0.5, mode: CompactionMode | None = None,
     ) -> None:
         if not 0.0 < edit_threshold <= 1.0:
             raise ValueError("edit_threshold must be in (0, 1]")
         self.net = net
+        #: Gate-only compaction mode from the checkpoint; None = per-item actions.
+        self.mode = mode
         self.name = name
         self.greedy = greedy
         self.edit_threshold = edit_threshold
@@ -276,22 +278,25 @@ class PPOMemoryPolicy:
         self._gen = torch.Generator(device=next(self.net.parameters()).device).manual_seed(seed)
 
     def decide(self, state: ControllerState) -> Decision:
+        from memory_rl.controller.compaction import finalize, observe
         from memory_rl.controller.env import decision_from_arrays
 
         device = next(self.net.parameters()).device
         if self._gen.device != device:
             self._gen = torch.Generator(device=device).manual_seed(int(self._gen.initial_seed()))
-        obs = build_observation(state)
+        obs = observe(state, self.mode)
         gate, items, _, _ = act(
             self.net, obs, greedy=self.greedy, generator=self._gen,
             edit_threshold=self.edit_threshold,
         )
-        return decision_from_arrays(obs, gate, items)
+        return finalize(decision_from_arrays(obs, gate, items), state, self.mode)
 
     @torch.no_grad()
     def edit_probability(self, state: ControllerState) -> float | None:
         """Gate p(EDIT) for display; None when no item is editable (gate forced off)."""
-        obs = build_observation(state)
+        from memory_rl.controller.compaction import observe
+
+        obs = observe(state, self.mode)
         batch = ObsBatch.from_observations([obs]).to(next(self.net.parameters()).device)
         if not bool(batch.candidate.any()):
             return None
@@ -301,6 +306,11 @@ class PPOMemoryPolicy:
 def load_policy(
     path: str | Path, *, greedy: bool = True, edit_threshold: float = 0.5,
 ) -> PPOMemoryPolicy:
+    from memory_rl.controller.compaction import mode_from_meta
+
     net, meta = load_checkpoint(path)
-    name = f"ppo_{meta.get('variant', 'cache')}"
-    return PPOMemoryPolicy(net, name=name, greedy=greedy, edit_threshold=edit_threshold)
+    mode = mode_from_meta(meta)
+    name = f"ppo_{meta.get('variant', 'cache')}" + ("_gate" if mode else "")
+    return PPOMemoryPolicy(
+        net, name=name, greedy=greedy, edit_threshold=edit_threshold, mode=mode
+    )

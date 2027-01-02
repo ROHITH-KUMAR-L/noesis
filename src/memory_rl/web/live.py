@@ -219,7 +219,13 @@ def run_episode(
     validate_identity(meta, config.model, tokenizer.name)
     if meta.get("variant") not in ("cache", "token"):
         raise ValueError("unsupported controller variant")
-    policy = PPOMemoryPolicy(net, name=f"ppo_{meta['variant']}", greedy=True)
+    from memory_rl.controller.compaction import mode_from_meta
+
+    mode = mode_from_meta(meta)
+    policy = PPOMemoryPolicy(
+        net, name=f"ppo_{meta['variant']}" + ("_gate" if mode else ""), greedy=True,
+        mode=mode,
+    )
     profile = get_profile(meta["profile"])
     validate_profile(meta, profile)
     loop = LoopConfig(**meta["loop"])

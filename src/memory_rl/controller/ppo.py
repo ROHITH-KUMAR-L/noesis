@@ -25,6 +25,10 @@ from memory_rl.controller.policy import (
     _act_joint,
     evaluate_actions,
 )
+from memory_rl.envs.policy_api import ControllerState
+
+#: Fixed gate for demonstrations (behaviour cloning): ControllerState -> 0 / 1.
+Teacher = Callable[[ControllerState], int]
 
 
 class NonFiniteError(FloatingPointError):
@@ -106,6 +110,7 @@ def _run_episode(
     task_id: str,
     seed: int,
     generator: torch.Generator,
+    teacher: Teacher | None = None,
 ) -> Rollout:
     rollout = Rollout()
     obs: Observation | None = cenv.reset(task_id, seed=seed)
@@ -114,6 +119,12 @@ def _run_episode(
     while not done:
         assert obs is not None
         gate, items, joint = _act_joint(net, obs, greedy=False, generator=generator)
+        if teacher is not None:
+            # Demonstration for behaviour cloning (compaction mode: one-hot masks, so
+            # argmax is the planned action). The recorded log-probs are the net's own
+            # sample and must not be used for a PPO update.
+            gate = int(teacher(cenv.state)) if bool(obs.candidate.any()) else 0
+            items = obs.action_mask.argmax(axis=1).astype(np.int64)
         next_obs, reward, done, info = cenv.step(gate, items)
         rollout.obs.append(obs)
         rollout.gate.append(gate)
@@ -159,8 +170,12 @@ def collect(
     generator: torch.Generator,
     episodes: int,
     progress: Callable[..., Any] | None = None,
+    teacher: Teacher | None = None,
 ) -> Rollout:
     """Sample ``episodes`` rollouts, optionally one thread per ``ControllerEnv``.
+
+    With ``teacher`` (state -> gate), the gate follows the teacher instead of the net:
+    demonstrations for ``warm_start.clone_gate``, not a PPO batch.
 
     LLM calls are I/O bound, so independent episodes run in parallel and vLLM
     batches them; the PPO update stays single-threaded. Each worker owns its
@@ -194,7 +209,9 @@ def collect(
             if cancelled.is_set():
                 break
             try:
-                part = _run_episode(cenv, net, plan[i][0], plan[i][1], generators[i])
+                part = _run_episode(
+                    cenv, net, plan[i][0], plan[i][1], generators[i], teacher
+                )
                 if progress:
                     progress(
                         episode=i + 1, episodes=episodes, turns=len(part),

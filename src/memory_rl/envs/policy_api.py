@@ -61,6 +61,9 @@ class Decision:
 
     edit: bool
     actions: Mapping[str, OperationKind] = field(default_factory=dict)
+    #: Set by an overflow safeguard that edited although the policy chose NO_EDIT;
+    #: counted in the episode's ``forced_edits``.
+    forced: bool = False
 
     @classmethod
     def no_edit(cls) -> Decision:

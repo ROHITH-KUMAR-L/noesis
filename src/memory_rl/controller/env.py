@@ -19,7 +19,9 @@ from typing import Any
 
 import numpy as np
 
-from memory_rl.controller.features import ACTIONS, Observation, build_observation
+from memory_rl.baselines.rules import CompactionMode
+from memory_rl.controller.compaction import finalize, observe
+from memory_rl.controller.features import ACTIONS, Observation
 from memory_rl.controller.reward import RewardConfig, RewardTerms, turn_reward
 from memory_rl.envs.agent_loop import AgentEpisode, InvalidDecisionError
 from memory_rl.envs.policy_api import ControllerState, Decision
@@ -63,9 +65,14 @@ class EpisodeLog:
 
 
 class ControllerEnv:
-    def __init__(self, factory: EpisodeFactory, reward: RewardConfig) -> None:
+    def __init__(
+        self, factory: EpisodeFactory, reward: RewardConfig,
+        mode: CompactionMode | None = None,
+    ) -> None:
         self.factory = factory
         self.reward = reward
+        #: Gate-only compaction mode (``controller.compaction``); None = per-item actions.
+        self.mode = mode
         self.episode: AgentEpisode | None = None
         self.log = EpisodeLog()
         self._obs: Observation | None = None
@@ -75,7 +82,7 @@ class ControllerEnv:
         self.episode = self.factory(task_id, seed)
         self.log = EpisodeLog()
         self._state = self.episode.begin()
-        self._obs = build_observation(self._state)
+        self._obs = observe(self._state, self.mode)
         return self._obs
 
     @property
@@ -89,7 +96,10 @@ class ControllerEnv:
     ) -> tuple[Observation | None, float, bool, dict[str, Any]]:
         if self.episode is None or self._obs is None or self._state is None:
             raise RuntimeError("call reset() first")
-        decision = decision_from_arrays(self._obs, int(gate), list(item_actions))
+        decision = finalize(
+            decision_from_arrays(self._obs, int(gate), list(item_actions)),
+            self._state, self.mode,
+        )
         next_state, trace = self.episode.advance(decision)
         terms = turn_reward(trace, self.reward, success=self.episode.success)
         self.log.terms.append(terms)
@@ -104,7 +114,7 @@ class ControllerEnv:
             return None, terms.total, True, info
         assert next_state is not None
         self._state = next_state
-        self._obs = build_observation(next_state)
+        self._obs = observe(next_state, self.mode)
         return self._obs, terms.total, False, info
 
 

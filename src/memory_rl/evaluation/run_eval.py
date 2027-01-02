@@ -122,11 +122,26 @@ def _load_config(path: str | None) -> dict[str, Any]:
     return data
 
 
+def _parse_knob(text: str) -> Any:
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(f"knob must be a number or JSON list: {text!r}") from exc
+    if isinstance(value, list) and all(isinstance(v, (int, float)) for v in value):
+        return tuple(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    raise argparse.ArgumentTypeError(f"knob must be a number or JSON list: {text!r}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluate memory policies on the agent harness")
     parser.add_argument("--config")
     parser.add_argument("--method", help="single method (overrides config methods)")
-    parser.add_argument("--knob", type=float)
+    parser.add_argument(
+        "--knob", type=_parse_knob,
+        help="one knob: a number, or a JSON list for tuple knobs such as [3000, 1500]",
+    )
     parser.add_argument("--checkpoint", help="PPO checkpoint for --method ppo")
     parser.add_argument(
         "--edit-threshold", dest="edit_threshold", type=float, default=0.5,
@@ -287,6 +302,7 @@ def _policy_factory(
                     name=loaded.name,
                     greedy=loaded.greedy,
                     edit_threshold=loaded.edit_threshold,
+                    mode=loaded.mode,
                 )
         else:
             def _make_ppo(_knob: Any) -> MemoryPolicy:

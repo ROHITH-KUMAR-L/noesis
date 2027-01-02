@@ -506,6 +506,7 @@ class AgentEpisode:
                 raise InvalidDecisionError(f"{op} is masked for {memory_id!r}")
         counters = self.counters
         counters.edits += 1
+        counters.forced_edits += int(decision.forced)
         counters.edit_turns.append(self._turn)
         for memory_id in candidates:
             op = decision.actions.get(memory_id, OperationKind.KEEP)

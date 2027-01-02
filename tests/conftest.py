@@ -8,7 +8,7 @@ def isolated_training_dependencies(request, monkeypatch):
     """Recovery tests exercise PPO with explicit test-only dependencies."""
     names = {
         "test_training_recovery", "test_controller_patience", "test_ppo",
-        "test_tracking", "test_training_upload_switch",
+        "test_tracking", "test_training_upload_switch", "test_compaction_mode",
     }
     if request.module.__name__.split(".")[-1] not in names:
         return

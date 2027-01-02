@@ -11,6 +11,8 @@ masks it is given. None of them sees anything a real agent could not.
 | threshold_compaction | once the prompt exceeds T: compress, then prune the oldest  | T    |
 |                      | tool outputs down to T/2                                    |      |
 | cadoc_rule           | CADOC online commit rule (Eq. 14), see ``CadocRule``        | M    |
+| timed_compaction     | once the prompt exceeds T: one compaction down to G tokens, | T, G |
+|                      | only if it frees >= 1,000; overflow safeguard at the limit  |      |
 | break_even           | threshold plan, committed only if saving >= (1+m) x rebuild | m    |
 | random               | random gate and actions under the masks                     | p    |
 """
@@ -91,13 +93,19 @@ def threshold_plan(state: ControllerState, t: int) -> tuple[dict[str, OperationK
     """
     if state.prompt_tokens <= t:
         return {}, 0
+    return compaction_plan(state, t // 2)
+
+
+def compaction_plan(state: ControllerState, target: int) -> tuple[dict[str, OperationKind], int]:
+    """One large compaction: compress every compressible item, then prune the oldest tool
+    outputs until the estimated prompt is at most ``target``. Returns the plan and its
+    estimated token reduction; only actions valid for the item (masks) are chosen."""
     actions: dict[str, OperationKind] = {}
     estimate = state.prompt_tokens
     for item in state.candidates:
         if OperationKind.COMPRESS in item.valid_actions and item.compression_gain > 0:
             actions[item.memory_id] = OperationKind.COMPRESS
             estimate -= item.compression_gain
-    target = t // 2
     for item in state.candidates:  # oldest first
         if estimate <= target:
             break
@@ -106,6 +114,72 @@ def threshold_plan(state: ControllerState, t: int) -> tuple[dict[str, OperationK
             actions[item.memory_id] = OperationKind.PRUNE
             estimate -= (item.span_end - item.span_start) - gain
     return actions, state.prompt_tokens - estimate
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionMode:
+    """A fixed large-compaction operator; a gate (learned or fixed) decides only *when*.
+
+    An edit is allowed only when ``compaction_plan(state, target)`` frees at least
+    ``min_gain`` tokens, so small cache-breaking edits are impossible. With ``backstop``,
+    a prompt over the context limit is compacted even if the gate chose NO_EDIT (an
+    overflow safeguard, counted as a forced edit).
+    """
+
+    target: int = 1500
+    min_gain: int = 1000
+    backstop: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.target) is not int or self.target < 0:
+            raise ValueError("compaction target must be a nonnegative integer")
+        if type(self.min_gain) is not int or self.min_gain < 1:
+            raise ValueError("compaction min_gain must be a positive integer")
+        if type(self.backstop) is not bool:
+            raise ValueError("compaction backstop must be a bool")
+
+    def allowed(self, state: ControllerState) -> dict[str, OperationKind]:
+        """The compaction an EDIT applies now, or ``{}`` when EDIT is not allowed."""
+        actions, gain = compaction_plan(state, self.target)
+        return actions if gain >= self.min_gain else {}
+
+    def forced(self, state: ControllerState) -> Decision | None:
+        """The safeguard edit for a prompt over the context limit, if any."""
+        if not self.backstop or state.prompt_tokens <= state.context_limit:
+            return None
+        actions, gain = compaction_plan(state, self.target)
+        return Decision(edit=True, actions=actions, forced=True) if actions and gain > 0 else None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"target": self.target, "min_gain": self.min_gain, "backstop": self.backstop}
+
+
+@dataclass
+class TimedCompaction:
+    """``CompactionMode`` with a fixed trigger: compact once the prompt exceeds ``trigger``.
+
+    The same operator as the gate-only PPO controller, so comparing the two isolates the
+    learned timing. ``trigger`` at the context limit is the overflow safeguard alone.
+    """
+
+    trigger: int = 3000
+    target: int = 1500
+    min_gain: int = 1000
+    name: str = "timed_compaction"
+    mode: CompactionMode = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.mode = CompactionMode(self.target, self.min_gain, backstop=True)
+
+    def reset(self, seed: int) -> None:
+        return None
+
+    def decide(self, state: ControllerState) -> Decision:
+        if state.prompt_tokens > self.trigger:
+            actions = self.mode.allowed(state)
+            if actions:
+                return Decision(edit=True, actions=actions)
+        return self.mode.forced(state) or Decision.no_edit()
 
 
 @dataclass
@@ -279,6 +353,10 @@ BASELINES: dict[str, tuple[type, tuple[Any, ...]]] = {
     "sliding_window": (SlidingWindow, (1, 2, 3, 4)),
     "obs_masking": (ObservationMasking, (0, 1, 2, 3)),
     "threshold_compaction": (ThresholdCompaction, (2500, 3000, 3500, 4000)),
+    "timed_compaction": (  # knob = (trigger, target); min_gain 1000
+        TimedCompaction,
+        tuple((t, g) for t in (3000, 3500, 4000) for g in (1000, 1500, 2000)),
+    ),
     "cadoc_rule": (CadocRule, (1, 2, 3)),
     "break_even": (  # knob = (T, margin, horizon_frac)
         BreakEven,
@@ -313,6 +391,10 @@ def build_baseline(method: str, knob: Any = None) -> object:
         return cls(k=_int(value))
     if method == "threshold_compaction":
         return cls(t=_int(value))
+    if method == "timed_compaction":
+        if not isinstance(value, (list, tuple)) or len(value) != 2:
+            raise ValueError("timed_compaction knob must be (trigger, target)")
+        return cls(trigger=_int(value[0]), target=_int(value[1]))
     if method == "break_even":
         if isinstance(value, (list, tuple)):  # (t, margin, horizon_frac)
             t, margin, frac = value

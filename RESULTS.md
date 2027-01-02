@@ -446,3 +446,72 @@ it holds at three of its four knobs.
 
 Records are in `results_from_vm/c4000_eval/`, logs in `results_from_vm/c4000_logs/`, and checkpoints
 in `results_from_vm/c4000_ckpt/`.
+
+## 11. Learned compaction timing at 4,000 tokens (protocol fixed before running)
+
+Written on 2027-01-02, after section 10.1 and before any run of this study. The targets below
+will not be changed after seeing results.
+
+**Motivation (from existing records only).** In section 10.1 the winning rule makes about 2
+large edits per episode. The per-item PPO controller made about 20 small ones, or none at all.
+On the section 10 threshold-compaction records (tasks 1 to 15), choosing the trigger per task
+from two seeds and scoring it on the third gave 91.1% success at 0.00793 per episode. The best
+single trigger gave 84.4% at 0.00879. This check knows the task identity, so it is an upper
+bound on what timing can gain.
+
+- **Method (code: `controller/compaction.py`, `controller/warm_start.py`).**
+  - The controller decides only *when* to edit. An EDIT applies one fixed compaction:
+    `CompactionMode`, which compresses every compressible item and then prunes the oldest tool
+    outputs down to a target.
+  - EDIT is allowed only if the compaction frees at least 1,000 tokens.
+  - The item masks are one-hot, so the PPO objective is over the gate alone.
+  - An overflow safeguard applies the compaction when the prompt exceeds the limit. It is
+    counted as a forced edit.
+  - The gate is warm-started by behaviour cloning the fixed-trigger rule on 48 train-split
+    episodes (labels smoothed to 0.9). The value head is fitted to those episodes' returns.
+  - The warm-started policy (update 0) is a checkpoint candidate.
+- **Baselines.**
+  - `timed_compaction` (the same operator with a fixed trigger) isolates learned timing from the
+    operator.
+  - The same operator with the safeguard alone (trigger at the limit).
+  - Full history.
+  - Threshold compaction, observation masking, CADOC, sliding window and break-even.
+- **Tuning.**
+  - Fixed-trigger compaction: grid of trigger {3000, 3500, 4000} × target {1000, 1500, 2000},
+    plus full history, on validation tasks 1 to 30 (already seen), seeds 0 to 2.
+  - Other baselines: knobs from the section 10 records on tasks 1 to 15. Break-even is run on
+    tasks 1 to 15 for T in {2500, 3000, 3500, 4000}, with margin 1.0 and horizon 0.5.
+  - The knob with the highest mean objective (success − 0.3 × cost / Z − 0.5 × overflow,
+    Z = 0.00588325 from section 10) is chosen for every method.
+  - The chosen fixed trigger and target also set PPO's operator target and warm-start trigger.
+- **Go/no-go.** Stop before training if the cross-seed per-task choice of trigger does not beat
+  the best single trigger by more than 0.02 objective on tasks 1 to 30.
+- **Training.**
+  - Cache reward with `lam` 0.3, overflow penalty 0.5, context limit 4,000.
+  - 30 updates with validation every 5, learning rate 1e-4.
+  - Seeds 0, 1 and 2, run in parallel.
+  - The checkpoint is `best.pt`, chosen on validation tasks 31 to 60.
+  - The gate threshold is fixed at 0.5 (not tuned).
+  - Stop rule: if no seed beats its own update-0 selection objective by update 20, the result is
+    reported as a cloned rule, not a learned improvement.
+- **Reporting.**
+  - Validation tasks 61 to 140 (80 tasks). The script checks first that no earlier record uses
+    them, and aborts otherwise.
+  - Seeds 0, 1 and 2 (training seed s is run with episode seed s), 240 episodes per method.
+  - Every method runs in one batch, with paired bootstrap intervals.
+  - Per-seed results and the selected update are reported.
+- **Primary targets.**
+  1. Success above full history, with the interval excluding zero.
+  2. Cost below fixed-trigger compaction at its tuned knob, with the interval excluding zero,
+     and success no more than 3 points below it (point estimate).
+- **Secondary.**
+  - Cost per success and objective against every method.
+  - Cost and success against threshold compaction, masking, CADOC and break-even.
+  - If a target is missed, the result is reported as it is.
+- **Claims.**
+  - Target 1 alone is not evidence of learning, because the safeguard helps any method.
+  - Only target 2 supports "learned timing beats a tuned fixed trigger".
+- **Split discipline.**
+  - The test split is not touched.
+  - Every `run_eval` call passes `--split valid`.
+  - Command: `scripts/gate_study.sh tune | train SEED | report`.

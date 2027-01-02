@@ -15,6 +15,7 @@ spend money. The same backend is used for calibration and for every episode, so
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import math
 import sys
 import time
@@ -27,6 +28,7 @@ import numpy as np
 import torch
 import yaml
 
+from memory_rl.baselines.rules import CompactionMode
 from memory_rl.controller.batches import run_episodes
 from memory_rl.controller.env import ControllerEnv
 from memory_rl.controller.features import MAX_ITEMS, SCHEMA_VERSION
@@ -45,6 +47,7 @@ from memory_rl.controller.reward import (
     step_cost,
 )
 from memory_rl.controller.tracking import push_run, write_run_table
+from memory_rl.controller.warm_start import clone_gate
 from memory_rl.cost import CacheAwareCostMeter, get_profile
 from memory_rl.envs.agent_loop import (
     AgentEpisode,
@@ -81,6 +84,15 @@ class TrainConfig:
     context_limit: int = 0
     #: Extra terminal penalty when an episode ends in context overflow.
     overflow_penalty: float = 0.0
+    #: Gate-only compaction mode (``controller.compaction``): EDIT applies one fixed
+    #: compaction down to this many tokens. 0 keeps the per-item controller.
+    compaction_target: int = 0
+    #: Smallest token saving for which EDIT is allowed in compaction mode.
+    compaction_min_gain: int = 1000
+    #: Behaviour-clone the gate from a fixed trigger (compaction mode only); 0 disables.
+    warm_start_trigger: int = 0
+    warm_start_episodes: int = 48
+    warm_start_epochs: int = 200
     tag: str = ""
     #: Consecutive validations without objective improvement before stopping.
     #: Zero disables early stopping; the run always executes every update.
@@ -119,7 +131,7 @@ def evaluate_policy(
         episode_factories or [make_episode], task_ids,
         lambda: PPOMemoryPolicy(
             policy.net, name=policy.name, greedy=policy.greedy,
-            edit_threshold=policy.edit_threshold,
+            edit_threshold=policy.edit_threshold, mode=policy.mode,
         ),
         progress,
     )
@@ -174,6 +186,14 @@ def train(
         raise ValueError("context_limit must be a nonnegative integer")
     if not (math.isfinite(config.overflow_penalty) and config.overflow_penalty >= 0):
         raise ValueError("overflow_penalty must be finite and nonnegative")
+    for field in ("compaction_target", "warm_start_trigger"):
+        if type(getattr(config, field)) is not int or getattr(config, field) < 0:
+            raise ValueError(f"{field} must be a nonnegative integer")
+    for field in ("compaction_min_gain", "warm_start_episodes", "warm_start_epochs"):
+        if type(getattr(config, field)) is not int or getattr(config, field) < 1:
+            raise ValueError(f"{field} must be a positive integer")
+    if config.warm_start_trigger and not config.compaction_target:
+        raise ValueError("warm_start_trigger needs compaction mode (compaction_target > 0)")
     if config.variant not in ("cache", "token"):
         raise ValueError("variant must be cache or token")
     if config.device not in ("cpu", "cuda", "auto"):
@@ -311,11 +331,16 @@ def _train(
         config.variant, z=z, lam=config.lam, overflow_penalty=config.overflow_penalty
     )
 
+    mode = (
+        CompactionMode(config.compaction_target, config.compaction_min_gain, backstop=True)
+        if config.compaction_target else None
+    )
+
     def make_cenv(worker_env: Any) -> ControllerEnv:
         def make_episode(task_id: str, seed: int) -> AgentEpisode:
             return episode_for(worker_env, task_id, seed)
 
-        return ControllerEnv(make_episode, reward)
+        return ControllerEnv(make_episode, reward, mode)
 
     cenvs = [make_cenv(e) for e in envs]
     net = ControllerNet(NetConfig(
@@ -329,6 +354,12 @@ def _train(
         "z": z,
         "context_limit_tokens": loop.context_limit_tokens,
         "overflow_penalty": config.overflow_penalty,
+        "compaction": mode.to_dict() if mode else None,
+        "warm_start": (
+            {"trigger": config.warm_start_trigger, "episodes": config.warm_start_episodes,
+             "epochs": config.warm_start_epochs}
+            if config.warm_start_trigger else None
+        ),
         "profile": config.profile,
         "profile_config": profile.to_dict(),
         "seed": config.seed,
@@ -407,7 +438,8 @@ def _train(
         net.eval()
         progress.emit("validation", update=completed, episodes=len(valid_ids))
         val = evaluate_policy(
-            PPOMemoryPolicy(net, name=run_name), factories("valid")[0], valid_ids, reward,
+            PPOMemoryPolicy(net, name=run_name, mode=mode), factories("valid")[0], valid_ids,
+            reward,
             episode_factories=factories("valid"),
             progress=lambda **values: progress.emit("validation", update=completed, **values),
         )
@@ -430,6 +462,25 @@ def _train(
         history[-1]["elapsed_s"] = elapsed_before + time.monotonic() - started
         persist()
 
+    if not previous and config.warm_start_trigger:
+        trigger = config.warm_start_trigger
+        progress.emit("warm_start", trigger=trigger, episodes=config.warm_start_episodes)
+        teacher = collect(
+            cenvs, net, train_ids, rng=rng, generator=generator,
+            episodes=config.warm_start_episodes,
+            teacher=lambda state: int(state.prompt_tokens > trigger),
+            progress=lambda **values: progress.emit("warm_start", **values),
+        )
+        stats = clone_gate(net, teacher, epochs=config.warm_start_epochs)
+        history.append({
+            "update": 0,
+            "teacher_return": float(np.mean(teacher.episode_returns)),
+            "teacher_success": float(np.mean(teacher.episode_success)),
+            "teacher_edits": float(np.mean(teacher.episode_edits)),
+            **stats,
+            "elapsed_s": time.monotonic() - started,
+        })
+        pending = True  # the cloned gate (update 0) is a checkpoint candidate
     # Save the calibrated initial state as well, allowing a failed first rollout
     # to resume without paying for calibration again.
     persist()
@@ -511,6 +562,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--overflow-penalty", dest="overflow_penalty", type=float,
         help="terminal penalty for context overflow (default 0)",
     )
+    parser.add_argument(
+        "--compaction-target", dest="compaction_target", type=int,
+        help="gate-only mode: EDIT compacts down to this many tokens (0: per-item actions)",
+    )
+    parser.add_argument("--compaction-min-gain", dest="compaction_min_gain", type=int)
+    parser.add_argument(
+        "--warm-start-trigger", dest="warm_start_trigger", type=int,
+        help="clone the gate from a fixed trigger before PPO (compaction mode; 0 disables)",
+    )
+    parser.add_argument("--warm-start-episodes", dest="warm_start_episodes", type=int)
+    parser.add_argument("--warm-start-epochs", dest="warm_start_epochs", type=int)
+    parser.add_argument("--lr", type=float, help="override the PPO learning rate")
     parser.add_argument("--tag")
     parser.add_argument("--resume", action="store_true", default=None)
     parser.add_argument("--device", choices=["cpu", "cuda", "auto"])
@@ -531,13 +594,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "calibration_tasks", "valid_tasks", "valid_start", "validate_every", "patience",
         "tokenizer",
         "workers", "out", "keep_bias", "no_edit_bias", "context_limit", "overflow_penalty",
-        "tag", "hf_repo", "hf_private", "resume", "device",
+        "compaction_target", "compaction_min_gain", "warm_start_trigger",
+        "warm_start_episodes", "warm_start_epochs", "tag",
+        "hf_repo", "hf_private", "resume", "device",
     )  # fmt: skip
     for key in cli_overrides:
         value = getattr(args, key)
         if value is not None:
             train_cfg[key] = value
     ppo_cfg = PPOConfig(**cfg.get("ppo", {}))
+    if args.lr is not None:
+        ppo_cfg = dataclasses.replace(ppo_cfg, lr=args.lr)
     if args.smoke:
         train_cfg.update(
             updates=2,

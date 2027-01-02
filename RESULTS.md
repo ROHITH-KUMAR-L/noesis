@@ -523,3 +523,77 @@ guide to what timing can gain.
   - The test split is not touched.
   - Every `run_eval` call passes `--split valid`.
   - Command: `scripts/gate_study.sh tune | train SEED | report`.
+
+### 11.1 Result (run 2027-01-02): target 1 met, target 2 not met (tie)
+
+**Tuning and go/no-go (tasks 1 to 30).**
+- Fixed-trigger compaction was best at trigger 3,000 with target 2,000 (objective 0.284). Second was trigger 4,000 with target 2,000 (0.257).
+- Go/no-go: the per-task choice of trigger scored 0.282 against 0.250 for the best single trigger, a gap of 0.032. This cleared the 0.02 bar, so the check said GO.
+- Knobs selected for the other baselines:
+  - threshold compaction 3000
+  - masking 1
+  - CADOC 3
+  - sliding window 1
+  - break-even (3000, 1.0, 0.5)
+
+**Warm start and training.**
+- The cloned gate agreed with the rule on 97 to 99% of editable turns.
+- Selection objective on tasks 31 to 60:
+
+  | Seed | Updates 0 / 5 / 10 / 15 / 20 | Selected checkpoint |
+  |---|---|---|
+  | 0 | 0.146 / **0.212** / 0.083 / 0.109 / 0.060 | update 5 |
+  | 1 | 0.097 / 0.044 / 0.010 / **0.123** / −0.008 | update 15 |
+  | 2 | **0.248** / 0.077 / 0.142 / 0.092 / 0.016 | update 0 (the cloned rule) |
+
+- Later updates were lower for every seed; seed 0 reached −0.100 at update 25 and −0.018 at update 30.
+- Two seeds improved on their own update 0 before update 20, so the stop rule did not trigger. The gain is small and the trend after it is downward.
+
+**Reporting set: tasks 61 to 140, 240 episodes per method, 4,000 tokens.**
+- Tasks 1 to 60 are "look at" and "pick and place" tasks, while tasks 61 to 140 are clean, heat, cool and two-object tasks, because the split is ordered by task type.
+- So the trigger and the checkpoints were chosen on easier task types than the ones reported. This is a confound.
+
+| Method | Success | Cost / episode | Cost / success | Objective | Overflows | Edits / episode |
+|---|---|---|---|---|---|---|
+| Full history | 16.7% | 0.00628 | 0.0377 | −0.570 | 200 | 0 |
+| **PPO compaction timing (ours)** | **65.0%** | 0.01820 | 0.0280 | −0.278 | 0 | 6.0 |
+| Fixed-trigger compaction (3000, 2000), tuned | 63.7% | 0.01786 | 0.0280 | −0.273 | 0 | 5.8 |
+| Same operator, compact only at the limit (4000, 2000) | 71.7% | 0.01778 | 0.0248 | −0.190 | 0 | 3.1 |
+| Threshold compaction (3000) | 64.6% | 0.01698 | 0.0263 | −0.220 | 0 | 7.7 |
+| Break-even rule | 63.7% | 0.01727 | 0.0271 | −0.243 | 0 | 7.7 |
+| Observation masking (1) | 46.2% | 0.01977 | 0.0427 | −0.558 | 0* | 31.9 |
+| CADOC-style rule (3) | 18.3% | 0.00903 | 0.0492 | −0.685 | 196 | 2.6 |
+| Sliding window (1) | 17.5% | 0.01715 | 0.0980 | −0.699 | 0* | 42.4 |
+
+\* Masking and sliding window never overflow, but they mostly fail by reaching the step limit.
+
+**Against the targets.**
+- **Target 1 (success above full history): met.** The gain is +48.3 pp [+38.3, +58.8].
+- **Target 2 (objective above the tuned fixed trigger): not met.** The difference (rule − PPO) is +0.004 [−0.072, +0.083], which is a tie.
+- **Secondary results, paired against PPO:**
+  - PPO has a reliably higher objective than full history (by 0.293 [0.120, 0.472]), CADOC (0.408), masking (0.280) and sliding window (0.422).
+  - It ties threshold compaction, break-even, the tuned fixed trigger and the compact-at-the-limit variant. None of these differences excludes zero.
+  - Threshold compaction is 6.7% cheaper than PPO [1.1, 12.4] at the same success.
+- **Per seed (success, cost):**
+
+  | Seed | Success | Cost / episode |
+  |---|---|---|
+  | 0 | 67.5% | 0.01798 |
+  | 1 | 62.5% | 0.01854 |
+  | 2 | 65.0% | 0.01807 |
+
+- **Forced edits.** The safeguard never fired for PPO (0 forced edits), so every PPO edit was chosen by the gate.
+
+**Reading.**
+- Almost all of the gain over full history comes from one large compaction done before the context limit, which is this project's operator and safeguard.
+- Learned timing did not beat a tuned fixed trigger.
+- On these task types, compacting as late as possible (at the limit) had the best point estimates for success and cost per success. This was observed on the reporting set and not pre-selected: it was second on the tuning tasks. Its +6.7 pp over PPO has an interval of [−1.2, +14.6], which includes zero.
+- The claim supported here is "one cache-aware large compaction before overflow, learned or rule-timed, beats per-item editing methods under cache pricing". "Learned timing beats tuned rules" is not supported.
+
+**Limitations.**
+- One 14B model and one benchmark.
+- A 4,000-token budget and illustrative cache prices.
+- About 770 training episodes per seed.
+- The selection sets differ in task type from the reporting set.
+
+Records are in `results_from_vm/gate_study/`, logs in `results_from_vm/gate_logs/`, and checkpoints in `results_from_vm/gate_ckpt/`.

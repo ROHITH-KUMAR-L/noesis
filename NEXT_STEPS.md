@@ -1,7 +1,17 @@
 # Next steps: making the learned controller win
 
 This is the plan for turning the current tie into a measured improvement. It follows from the results
-in [`RESULTS.md`](RESULTS.md) (sections 2 and 9). Nothing here has been run yet.
+in [`RESULTS.md`](RESULTS.md) (sections 2 and 9).
+
+**Update 2027-01-02.** The 4,000-token retrain in the Steps section below was run under the protocol
+in RESULTS.md §10 and **missed its target**; see §10.1. At 4,000 tokens PPO reached 66.7% success
+against 60.0% for full history, an interval that includes zero. Threshold compaction (3000) reached
+84.4% at a cost not distinguishable from PPO's. Training was unstable: every seed ended at 0 greedy
+edits.
+
+A next attempt should push the policy towards rare, large compactions, for example by warm-starting
+from threshold compaction. It needs a new protocol written before running and a fresh reporting set,
+because tasks 1 to 15 have now been seen. Validation tasks 61 to 140 appear unused.
 
 ## Where things stand
 

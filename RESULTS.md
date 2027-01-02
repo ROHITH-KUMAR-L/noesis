@@ -373,3 +373,76 @@ this was written; the target below is fixed now and will not be changed after se
   `results_from_vm/QUARANTINE_test_split_2027-01-01/` and are not used for any decision. `lam` 0.3 was
   chosen from the section 9 numbers, not from these runs. `run_eval` now refuses the test split unless
   `--split test` is passed explicitly.
+
+### 10.1 Result (run 2027-01-02): target not met
+
+The target was not met: at 4,000 tokens the retrained controller does not beat threshold compaction.
+This is a negative result for the main claim.
+
+Each of the three seeds ran 40 updates. The checkpoints are `best.pt`, chosen on selection tasks 31 to 60:
+
+| Seed | Selection success at updates 10 / 20 / 30 / 40 | Greedy edits per episode at the same updates |
+|---|---|---|
+| 0 | 40.0 / 43.3 / 40.0 / 40.0% | 0 / 0 / 0 / 0 |
+| 1 | 36.7 / 40.0 / **70.0** / 43.3% | 9.3 / 0 / 23.1 / 0 |
+| 2 | **56.7** / 43.3 / 40.0 / 40.0% | 12.9 / 0 / 0 / 0 |
+
+Training is unstable. Every seed ends at 0 greedy edits. Seed 1's best checkpoint comes from update 30
+and seed 2's from update 10.
+
+The gate threshold was chosen on tuning tasks 16 to 30 with the section 9 rule: the cheapest threshold
+whose success is at least that of full history (42.2%). It came out at 0.5, where PPO reached 57.8%.
+
+**Reporting set, tasks 1 to 15, seeds 0 to 2, 45 episodes per method, 4,000 tokens.** Intervals are
+95% paired bootstrap intervals over tasks. They do not include training-seed variance.
+
+| Method | Success | Cost / episode | Cost / success | Overflows | Edits / episode |
+|---|---|---|---|---|---|
+| Full history | 60.0% | 0.00606 | 0.0101 | 18 | 0 |
+| **PPO, cache reward (gate 0.5)** | 66.7% | 0.00826 | 0.0124 | 11 | 10.8 |
+| Threshold compaction (3000) | 84.4% | 0.00879 | 0.0104 | 0 | 2.2 |
+| Threshold compaction (3500) | 86.7% | 0.01009 | 0.0116 | 0 | 1.5 |
+| Observation masking (1) | 77.8% | 0.00907 | 0.0117 | 0 | 16.1 |
+| CADOC-style rule (3) | 62.2% | 0.00743 | 0.0119 | 17 | 1.5 |
+| Sliding window (4) | 80.0% | 0.01747 | 0.0218 | 0 | 15.6 |
+
+Every knob is in `results_from_vm/c4000_eval/cmp_c4000.md`, with PPO as the reference in
+`cmp_c4000_vs_ppo.md`.
+
+The baseline knobs were not tuned on tasks 16 to 30. Picking a best knob on the reporting set
+therefore favours the baselines. The threshold-compaction conclusion does not depend on that choice:
+it holds at three of its four knobs.
+
+- **Target 1 (success above full history): missed.** The gain is +6.7 pp [−4.4, +17.8].
+- **Target 2 (cost below masking and threshold compaction, intervals excluding zero): missed.** PPO is
+  reliably cheaper only than masking (3), which costs 98% more [+38, +165], threshold compaction
+  (2500), 43% more [+12, +76], and threshold compaction (4000), 34% more [+2, +67]. Against threshold
+  compaction (3000) the cost difference is +6.4% [−24, +37], which is not distinguishable.
+- **Threshold compaction beats PPO on success.** The margins are +17.8 pp [+2.2, +35.6] at 3000,
+  +20.0 pp [+6.7, +35.6] at 3500 and +15.6 pp [+6.7, +26.7] at 4000.
+- **Secondary (cost per success): PPO is behind.** It is at 0.0124 against 0.0101 for full history,
+  0.0104 for threshold compaction (3000) and 0.0117 for masking (1). It is still ahead of CADOC (1)
+  and (2), and of sliding window at every knob.
+- **Per seed:**
+
+  | Seed | Success | Cost / episode | Edits / episode | Overflows |
+  |---|---|---|---|---|
+  | 0 | 66.7% | 0.00600 | 0 | 5 of 15 |
+  | 1 | 73.3% | 0.01106 | 20.1 | 0 of 15 |
+  | 2 | 60.0% | 0.00771 | 12.2 | 6 of 15 |
+
+  Seed 0 never edits, so it is full history. Full history's own seed 0 scores 60.0% at 0.00611, so seed
+  0's higher success is episode noise, not a controller effect. Seed 1 is the only seed that learned to
+  avoid overflow, but it is still worse than threshold compaction (3000) on both success and cost.
+- **6,000-token check.** PPO scores 77.8% against 80.0% for full history, a difference of −2.2 pp
+  [−6.7, +0.0]. Its cost is 16.6% higher [+0.3, +34.5].
+- **Reading.** The rule that wins makes about 2 large edits per episode. The PPO seed that avoids
+  overflow makes about 20 small ones, and each edit breaks the cached prefix. This fits hypothesis H3
+  (rare, large compactions are what pay off under caching), but the learned gate did not find that
+  behaviour here.
+- **Holdout status.** Reporting tasks 1 to 15 have now been seen with this controller. Any further
+  attempt needs a new protocol written before running and a fresh reporting set. Validation tasks 61 to
+  140 appear unused by this study.
+
+Records are in `results_from_vm/c4000_eval/`, logs in `results_from_vm/c4000_logs/`, and checkpoints
+in `results_from_vm/c4000_ckpt/`.
